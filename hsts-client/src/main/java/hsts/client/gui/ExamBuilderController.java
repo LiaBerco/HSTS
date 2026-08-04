@@ -335,7 +335,15 @@ public class ExamBuilderController extends GUIScreen {
             case REQ_TOPICS -> topics = (List<String>) response.getPayload();
             case REQ_BUILD -> {
                 buildButton.setDisable(false);
-                showDraft((Exam) response.getPayload(), false);
+                // The build request carries only the criteria, so the draft that
+                // comes back has no name, no free text and a default duration.
+                // Showing it as-is wiped whatever she had already typed - and the
+                // name is the first field on the form, so it was usually filled in
+                // before Build was pressed. The form is the truth for those four
+                // values; only the questions come from the server.
+                draft = (Exam) response.getPayload();
+                readFormIntoDraft();
+                showDraft(draft, false);
                 showSuccess(response.getMessage());
             }
             case REQ_GET -> showDraft((Exam) response.getPayload(), true);

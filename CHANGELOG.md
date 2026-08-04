@@ -3401,3 +3401,50 @@ have believed.
 Verified by running the three new runners from the repository: the missing-password
 message, a full pass at **1126** across nineteen suites, and the four screen
 harnesses at 21/21 loading and 19/19 with no cut-off text.
+---
+
+## Two fixes found by running the מתווה בדיקה end to end · 2026-08-04
+
+Both were found by driving the real jars against MySQL 8, five clients at once,
+and checking every result in SQL rather than on the screen alone.
+
+### "Build draft" wiped the exam name
+
+`EXAM NAME` is the first field on the builder, so it is normally filled in before
+Build is pressed. The build request carries **only** the criteria, so the draft that
+comes back has no name, no free text and a duration of 60; `showDraft` then wrote
+all four of those over the form. The name vanished, and because saving now refuses a
+blank name, she had to retype it after every rebuild.
+
+Fixed where the response arrives: the built draft is taken for its **questions**,
+and `readFormIntoDraft` puts her four values back before the form is redrawn. The
+form is the truth for the name, the duration and the two free-text blocks; only the
+questions come from the server. Nothing on the server changed - a build request has
+no business carrying a name it does not use.
+
+### Every unanswered question counted as answered
+
+`SubmissionDAO.findAnswers` read `selected_answer_no`, then read
+`question_version`, and only then asked `wasNull()`. `wasNull()` reports on the
+column read **last**, and `question_version` is `NOT NULL` - so it was always false
+and a blank answer came back as `0` instead of `null`.
+
+Two visible consequences, both wrong in the same direction, both reassuring a
+student who had not finished:
+
+- the progress line read *"10 of 10 answered"* with eight questions untouched;
+- the hand-in warning that counts unanswered questions never appeared at all,
+  because the count always equalled the total.
+
+Fixed by asking `wasNull()` immediately after the column it belongs to. The stored
+data was never wrong - `student_answer` held the NULLs correctly, and the marking,
+which reads the rows itself, was never affected. Only what the student was told.
+
+### Verified by hand, on the built jars
+
+| Check | Before | After |
+|---|---|---|
+| Name typed, then Build draft | field cleared | *"Name survives the build"* still there |
+| Fresh sitting, nothing answered | "10 of 10 answered" | **"0 of 10 answered"** |
+| Two questions answered | "10 of 10 answered" | **"2 of 10 answered"** |
+| Hand in with 8 blank | no warning | *"You have answered 2 of 10 questions. Unanswered questions are marked wrong. Hand in anyway?"* |
