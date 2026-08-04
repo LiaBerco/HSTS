@@ -186,10 +186,20 @@ public class SubmissionDAO implements IDAO<StudentExam, Integer> {
             ps.setInt(1, submissionId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    int chosen = rs.getInt("selected_answer_no");
+                    // wasNull() reports on the column read LAST, so it has to be
+                    // asked straight after selected_answer_no. Reading it inside the
+                    // constructor call put question_version in between, which is NOT
+                    // NULL - so wasNull() was always false and a blank answer came
+                    // back as 0 rather than null. Every unanswered question then
+                    // looked answered: the progress line read "10 of 10 answered"
+                    // with eight questions untouched, and the hand-in warning that
+                    // counts unanswered questions never appeared.
+                    Integer chosen = rs.getInt("selected_answer_no");
+                    if (rs.wasNull()) {
+                        chosen = null;
+                    }
                     answers.add(new StudentAnswer(rs.getString("question_id"),
-                            rs.getInt("question_version"),
-                            rs.wasNull() ? null : chosen));
+                            rs.getInt("question_version"), chosen));
                 }
             }
         }
