@@ -20,6 +20,8 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
@@ -123,6 +125,24 @@ public class ExamBuilderController extends GUIScreen {
     /** 1-based, because that is what the screen says. */
     private int currentStep = 1;
 
+    /**
+     * True when there is work on this screen that leaving would throw away.
+     *
+     * <p>Acceptance test 1.10. Set by anything she does that is not yet in the
+     * database - typing a name, changing the duration, building a draft - and
+     * cleared the moment the exam is saved or she starts a fresh one.</p>
+     */
+    private boolean unsavedWork = false;
+
+    /**
+     * True while the screen is filling its own fields.
+     *
+     * <p>{@code showDraft} writes into the same boxes she types into, so without
+     * this the act of <em>opening</em> an exam would count as changing it and she
+     * would be warned about losing work she had not done.</p>
+     */
+    private boolean fillingFields = false;
+
     /** The exam being composed. Null id means it has never been saved. */
     private Exam draft;
 
@@ -176,6 +196,14 @@ public class ExamBuilderController extends GUIScreen {
                              REQ_GET);
                     }
                 });
+
+        // Acceptance test 1.10: leaving must warn her that nothing is saved, and
+        // it can only do that honestly if it knows whether she has done anything.
+        // Guarded by fillingFields, because showDraft writes into these same boxes.
+        examNameField.textProperty().addListener((o, was, now) -> markUnsaved());
+        studentInstructions.textProperty().addListener((o, was, now) -> markUnsaved());
+        teacherNotes.textProperty().addListener((o, was, now) -> markUnsaved());
+        durationSpinner.valueProperty().addListener((o, was, now) -> markUnsaved());
 
         controller.setResponseHandler(this::onServerResponse);
         controller.setConnectionLostHandler(this::showError);
@@ -387,6 +415,7 @@ public class ExamBuilderController extends GUIScreen {
         }
         draft.distributePointsEvenly();
         renderQuestionRows();
+        markUnsaved();
         showMessage("Points shared evenly. Total is now " + draft.getTotalPoints() + ".");
     }
 
@@ -399,6 +428,7 @@ public class ExamBuilderController extends GUIScreen {
         draft.getQuestions().remove(selectedRow);
         selectedRow = -1;
         renderQuestionRows();
+        markUnsaved();
         showMessage("Question removed. Remember the points must still add up to 100.");
     }
 
@@ -445,9 +475,54 @@ public class ExamBuilderController extends GUIScreen {
         send(RequestType.EXAM_VERSIONS, new ExamRef(selected.getExamId()), REQ_VERSIONS);
     }
 
+    /** Anything she typed or built that is not in the database yet. */
+    private void markUnsaved() {
+        if (!fillingFields) {
+            unsavedWork = true;
+        }
+    }
+
+    /**
+     * Acceptance test 1.10: leaving the screen must say the work will be lost.
+     *
+     * <p>She is only asked when there is something to lose. Warning her about a
+     * screen she has not touched teaches her to dismiss the warning without
+     * reading it, which is worse than not having one.</p>
+     *
+     * <p>The default button is <b>Stay</b>. Pressing Enter out of habit should not
+     * be the thing that throws away an exam she has been building.</p>
+     */
     @FXML
     private void onBack() {
-        switchTo("/fxml/MainMenu.fxml");
+        if (!unsavedWork) {
+            switchTo("/fxml/MainMenu.fxml");
+            return;
+        }
+
+        Alert ask = new Alert(Alert.AlertType.CONFIRMATION);
+        ask.initOwner(hsts.client.HSTSApp.getPrimaryStage());
+        ask.setTitle("Leave without saving?");
+        ask.setHeaderText("This exam has not been saved.");
+        ask.setContentText("If you go back to the menu now, the questions you chose "
+                + "and everything you typed are lost. The exam is not in the system "
+                + "until you press \"Save exam\" on step 6.\n\nLeave anyway?");
+        prepareDialog(ask, 460);
+
+        ButtonType stay = new ButtonType("Stay on this screen",
+                ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType leave = new ButtonType("Leave and lose it",
+                ButtonBar.ButtonData.OK_DONE);
+        ask.getButtonTypes().setAll(leave, stay);
+        ((Button) ask.getDialogPane().lookupButton(stay)).setDefaultButton(true);
+        ((Button) ask.getDialogPane().lookupButton(leave)).setDefaultButton(false);
+
+        ask.showAndWait().ifPresent(chosen -> {
+            if (chosen == leave) {
+                switchTo("/fxml/MainMenu.fxml");
+            } else {
+                clearMessage();
+            }
+        });
     }
 
     // -----------------------------------------------------------------
@@ -574,6 +649,7 @@ public class ExamBuilderController extends GUIScreen {
     // -----------------------------------------------------------------
 
     private void startNewExam() {
+        fillingFields = true;
         draft = null;
         selectedRow = -1;
         examTitleLabel.setText("New exam");
@@ -585,9 +661,13 @@ public class ExamBuilderController extends GUIScreen {
         teacherNotes.clear();
         durationSpinner.getValueFactory().setValue(60);
         updateTotalLabel();
+        // A fresh, empty screen. There is nothing here she could lose yet.
+        fillingFields = false;
+        unsavedWork = false;
     }
 
     private void showDraft(Exam exam, boolean saved) {
+        fillingFields = true;
         draft = exam;
         selectedRow = -1;
 
@@ -611,6 +691,11 @@ public class ExamBuilderController extends GUIScreen {
                 exam.getDurationMinutes() > 0 ? exam.getDurationMinutes() : 60);
 
         renderQuestionRows();
+        fillingFields = false;
+
+        // A saved exam is in the database, so leaving loses nothing. A built draft
+        // is not, and is exactly what acceptance test 1.10 is about.
+        unsavedWork = !saved;
     }
 
     /** One row per question: its text, and a spinner for its points. */
@@ -636,6 +721,7 @@ public class ExamBuilderController extends GUIScreen {
             points.valueProperty().addListener((obs, old, value) -> {
                 eq.setPoints(value);
                 updateTotalLabel();
+                markUnsaved();
             });
 
             HBox row = new HBox(10, text, points);

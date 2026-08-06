@@ -3751,3 +3751,41 @@ of filter and 498px of list**; before the fix the filter grew past 800 and the
 list got nothing. Two more checks guard the edges - the list still holds all 200
 rows, so bounding the filter hid no data, and an empty bar stays the height of
 its search box. `ScreenBehaviourTest` went from 49 to 54.
+
+### Leaving the exam builder now warns her that nothing was saved
+
+Acceptance test 1.10 asks for it - *"הודעת אזהרה: השינויים לא יישמרו, האם
+להמשיך?"* - and **Back to menu** simply left, taking the draft with it. Found by
+walking the test by hand rather than by any harness, which is the third time
+that has happened on this screen.
+
+The warning is only honest if the screen knows whether she has done anything, so
+`unsavedWork` is set by the things that are not in the database yet: typing a
+name, changing the duration or either text block, building a draft, moving a
+mark, sharing the points, removing a question. Saving clears it, and so does
+starting a fresh exam.
+
+**The trap was that the screen types into the same boxes she does.** `showDraft`
+fills the name, the duration and both text areas, so without a guard, *opening*
+an exam would have counted as *editing* it and she would have been warned about
+work she never did. `fillingFields` is up while the screen writes to itself, and
+a draft that came back **saved** clears the flag while one that was merely
+**built** sets it.
+
+She is not asked when there is nothing to lose. A warning on a screen she has
+not touched teaches her to dismiss warnings without reading them, which is worse
+than not having one. **Stay** is the default button: pressing Enter out of habit
+should not be the thing that throws away an exam she has spent ten minutes on.
+
+**"בטל" on step 6 still discards immediately.** It is a delete she asked for by
+name, and confirming a button whose entire purpose is to discard would be asking
+the same question twice.
+
+**Verified:** five new checks in `ScreenBehaviourTest` - a clean screen has
+nothing to lose, typing a name counts as work, starting over clears it, opening
+a saved exam is not editing it, and an unsaved draft is exactly what the test is
+about. 54 -> 59. Screens 22/22, 19/19 with no cut-off text.
+
+Row 1.10 of the acceptance table moves from "needs a visual check" to passing;
+the table now stands at 47 passed, 3 passed with their appearance still to be
+checked, and 1 - removing a question from a draft - still needing an eye.

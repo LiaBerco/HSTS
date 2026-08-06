@@ -301,6 +301,49 @@ public class ScreenBehaviourTest {
         bareCard.layout();
         check("a filter with no buttons stays the height of its search box",
                 bare.getHeight() < 80);
+
+        // ==============================================================
+        System.out.println("7. LEAVING THE BUILDER WARNS HER - BUT ONLY IF THERE IS SOMETHING TO LOSE");
+        // ==============================================================
+        //
+        // Acceptance test 1.10. The warning is only honest if the screen knows
+        // whether she has actually done anything, and the trap is that the screen
+        // writes into the very same boxes she types into - so OPENING an exam must
+        // not be mistaken for EDITING one.
+        FXMLLoader builderLoader = new FXMLLoader(
+                ScreenBehaviourTest.class.getResource("/fxml/ExamBuilder.fxml"));
+        Parent builderRoot = builderLoader.load();
+        Object builder = builderLoader.getController();
+        stage.setScene(new Scene(builderRoot));
+        stage.show();
+
+        check("a screen she has not touched has nothing to lose",
+                Boolean.FALSE.equals(field(builder, "unsavedWork")));
+
+        ((javafx.scene.control.TextField) field(builder, "examNameField"))
+                .setText("Plane Geometry mid-term");
+        check("TYPING A NAME COUNTS AS WORK",
+                Boolean.TRUE.equals(field(builder, "unsavedWork")));
+
+        call(builder, "startNewExam");
+        check("starting a fresh exam clears it again",
+                Boolean.FALSE.equals(field(builder, "unsavedWork")));
+
+        // The subtle one: showDraft fills those same boxes itself. An exam that
+        // came back SAVED is already in the database, so leaving loses nothing and
+        // she must not be warned about work she never did.
+        // No questions on purpose: showDraft draws each question's text, and what
+        // is under test here is the unsaved-work flag, not the question rows.
+        hsts.common.entity.Exam stored = exam(1, true, "Already saved", 60,
+                new String[][] {});
+        showDraft(builder, stored, true);
+        check("OPENING A SAVED EXAM IS NOT EDITING IT",
+                Boolean.FALSE.equals(field(builder, "unsavedWork")));
+
+        // ...whereas a freshly built draft is not in the database at all.
+        showDraft(builder, stored, false);
+        check("but an unsaved draft is exactly what test 1.10 is about",
+                Boolean.TRUE.equals(field(builder, "unsavedWork")));
     }
 
     private static hsts.common.entity.Exam exam(int version, boolean current, String name,
@@ -448,6 +491,15 @@ public class ScreenBehaviourTest {
             }
         }
         throw new NoSuchMethodException(name + " on " + type);
+    }
+
+    /** showDraft(Exam, boolean) - the generic helper cannot match a primitive. */
+    private static void showDraft(Object controller, hsts.common.entity.Exam exam,
+                                  boolean saved) throws Exception {
+        Method m = controller.getClass().getDeclaredMethod(
+                "showDraft", hsts.common.entity.Exam.class, boolean.class);
+        m.setAccessible(true);
+        m.invoke(controller, exam, saved);
     }
 
     private static Object field(Object target, String name) throws Exception {
