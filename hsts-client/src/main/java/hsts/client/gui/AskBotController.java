@@ -44,7 +44,10 @@ public class AskBotController extends GUIScreen {
     @FXML private Label  subtitleLabel;
     @FXML private Button backButton;
     @FXML private ListView<Bot> botList;
-    @FXML private ListView<BotConversation> historyList;
+    @FXML private Button historyButton;
+
+    /** Her own questions and answers, as last fetched. Shown by the history window. */
+    private List<BotConversation> myHistory = new java.util.ArrayList<>();
 
     @FXML private Label    botTitleLabel;
     @FXML private Label    botMetaLabel;
@@ -67,20 +70,8 @@ public class AskBotController extends GUIScreen {
                 b.getName() + "  ·  " + b.getStatus().getDisplayName()
               + "\n" + b.getCourseName());
 
-        useWrappingCells(historyList, c ->
-                c.getAskedAt().format(WHEN) + "  ·  " + c.getCourseName()
-              + "\n" + shorten(c.getQuestion(), 120));
-
         botList.getSelectionModel().selectedItemProperty()
                 .addListener((obs, old, bot) -> chooseBot(bot));
-
-        // Requirement 74: clicking one shows the question, the answer and the time.
-        historyList.getSelectionModel().selectedItemProperty()
-                .addListener((obs, old, conversation) -> {
-                    if (conversation != null) {
-                        showConversation(conversation, true);
-                    }
-                });
 
         controller.setResponseHandler(this::onServerResponse);
         controller.setConnectionLostHandler(this::showError);
@@ -88,6 +79,41 @@ public class AskBotController extends GUIScreen {
         showNoBot();
         send(RequestType.BOT_AVAILABLE, null, REQ_BOTS);
         send(RequestType.BOT_MY_HISTORY, null, REQ_HISTORY);
+    }
+
+    /**
+     * Requirement 74: her own questions, the answers and the times.
+     *
+     * <p>A window rather than a card on this screen, so it can be left open beside
+     * the question she is composing - which is the moment anybody wants to look
+     * back at what a bot already told her. Grouped by bot inside; see
+     * {@link BotHistoryController}.</p>
+     *
+     * <p>It is given the list this screen already holds, so pressing the button
+     * costs no round trip.</p>
+     */
+    @FXML
+    private void onShowHistory() {
+        try {
+            javafx.fxml.FXMLLoader loader = new javafx.fxml.FXMLLoader(
+                    getClass().getResource("/fxml/BotHistory.fxml"));
+            javafx.scene.Scene scene = new javafx.scene.Scene(loader.load());
+            hsts.client.HSTSApp.applyStylesheet(scene);
+
+            BotHistoryController window = loader.getController();
+            window.setHistory(myHistory);
+
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setTitle("What you have asked");
+            stage.setScene(scene);
+            stage.initOwner(hsts.client.HSTSApp.getPrimaryStage());
+            stage.show();
+            fitToScreen(stage);
+
+            clearMessage();
+        } catch (Exception e) {
+            showError("Could not open your history: " + e.getMessage());
+        }
     }
 
     @FXML
@@ -180,10 +206,13 @@ public class AskBotController extends GUIScreen {
                 send(RequestType.BOT_MY_HISTORY, null, REQ_HISTORY);
             }
             case REQ_HISTORY -> {
-                List<BotConversation> history = (List<BotConversation>) response.getPayload();
-                historyList.setItems(FXCollections.observableArrayList(history));
-                historyList.setPlaceholder(
-                        new Label("You have not asked anything yet."));
+                // Held rather than drawn: the window that shows it may not be open,
+                // and asking the server again when she presses the button would be
+                // a round trip for something already in hand.
+                myHistory = (List<BotConversation>) response.getPayload();
+                historyButton.setText(myHistory == null || myHistory.isEmpty()
+                        ? "What you have asked"
+                        : "What you have asked (" + myHistory.size() + ")");
             }
             default -> { }
         }
@@ -232,14 +261,6 @@ public class AskBotController extends GUIScreen {
         answerCard.getStyleClass().add("card");
 
         answerBox.getChildren().setAll(when, question, answerCard);
-    }
-
-    private static String shorten(String text, int limit) {
-        if (text == null) {
-            return "";
-        }
-        String flat = text.replaceAll("\\s+", " ").trim();
-        return flat.length() <= limit ? flat : flat.substring(0, limit) + "...";
     }
 
     private void send(RequestType type, Object payload, String requestId) {

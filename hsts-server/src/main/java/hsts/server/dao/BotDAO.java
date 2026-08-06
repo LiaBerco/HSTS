@@ -27,13 +27,25 @@ public class BotDAO implements IDAO<Bot, Integer> {
     //  Bots
     // -----------------------------------------------------------------
 
+    /**
+     * Every query that <b>lists</b> a bot starts here, and the {@code deleted_at}
+     * test is built in on purpose.
+     *
+     * <p>A bot deleted while keeping the students' history keeps its row, because
+     * {@code bot_conversation} points at it and {@link #findByStudent} joins it to
+     * name the course. Hiding those rows in one place rather than in four callers
+     * means a fifth caller cannot forget to.</p>
+     *
+     * <p>Callers append <b>{@code AND}</b>, not {@code WHERE}.</p>
+     */
     private String baseSelect() {
         return """
             SELECT b.bot_id, b.course_code, b.name, b.status, b.created_by,
                    u.full_name AS created_by_name, b.created_at, c.name AS course_name
             FROM bot b
             JOIN users u  ON u.user_id     = b.created_by
-            JOIN course c ON c.course_code = b.course_code""";
+            JOIN course c ON c.course_code = b.course_code
+            WHERE b.deleted_at IS NULL""";
     }
 
     private Bot readRow(ResultSet rs) throws SQLException {
@@ -81,7 +93,7 @@ public class BotDAO implements IDAO<Bot, Integer> {
     @Override
     public Bot findById(Integer botId) throws SQLException {
         try (PreparedStatement ps = conn().prepareStatement(
-                baseSelect() + " WHERE b.bot_id = ?")) {
+                baseSelect() + " AND b.bot_id = ?")) {
             ps.setInt(1, botId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -103,7 +115,7 @@ public class BotDAO implements IDAO<Bot, Integer> {
      */
     public Bot findActiveByCourse(String courseCode) throws SQLException {
         try (PreparedStatement ps = conn().prepareStatement(baseSelect()
-                + " WHERE b.course_code = ? AND b.status = 'ACTIVE' LIMIT 1")) {
+                + " AND b.course_code = ? AND b.status = 'ACTIVE' LIMIT 1")) {
             ps.setString(1, courseCode);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -120,7 +132,7 @@ public class BotDAO implements IDAO<Bot, Integer> {
     public List<Bot> findAllByCourse(String courseCode) throws SQLException {
         List<Bot> list = new ArrayList<>();
         try (PreparedStatement ps = conn().prepareStatement(baseSelect()
-                + " WHERE b.course_code = ? ORDER BY b.status, b.name")) {
+                + " AND b.course_code = ? ORDER BY b.status, b.name")) {
             ps.setString(1, courseCode);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -231,6 +243,59 @@ public class BotDAO implements IDAO<Bot, Integer> {
             }
             conn.commit();
             return lost;
+        } catch (SQLException e) {
+            conn.rollback();
+            throw e;
+        } finally {
+            conn.setAutoCommit(previousAutoCommit);
+        }
+    }
+
+    /**
+     * Retires a bot but <b>keeps every student's history</b>.
+     *
+     * <p>The teacher chooses between this and {@link #deleteBotAndHistory} when she
+     * deletes. Here the row is stamped rather than removed, because the history she
+     * is keeping points at it: {@code bot_conversation} has a foreign key to
+     * {@code bot}, and {@link #findByStudent} joins {@code bot} and {@code course} to
+     * tell a girl which course she asked in. Delete the row and her history either
+     * refuses to delete or disappears from her screen - the very thing she was
+     * promised would not happen.</p>
+     *
+     * <p>The material goes either way. It exists to answer questions, and this bot
+     * will not answer any more; only the record of what was already asked survives.
+     * Every query that lists bots hides a stamped row, so to a teacher and to a
+     * student the bot is gone.</p>
+     *
+     * @return how many conversations were kept
+     */
+    public int softDeleteBot(int botId) throws SQLException {
+        java.sql.Connection conn = conn();
+        boolean previousAutoCommit = conn.getAutoCommit();
+        conn.setAutoCommit(false);
+        try {
+            int kept;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM bot_conversation WHERE bot_id = ?")) {
+                ps.setInt(1, botId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    kept = rs.getInt(1);
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "DELETE FROM knowledge_source WHERE bot_id = ?")) {
+                ps.setInt(1, botId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE bot SET status = 'INACTIVE', deleted_at = ? WHERE bot_id = ?")) {
+                ps.setTimestamp(1, java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
+                ps.setInt(2, botId);
+                ps.executeUpdate();
+            }
+            conn.commit();
+            return kept;
         } catch (SQLException e) {
             conn.rollback();
             throw e;
@@ -377,7 +442,8 @@ public class BotDAO implements IDAO<Bot, Integer> {
     public List<BotConversation> findByStudent(String studentId) throws SQLException {
         String sql = """
             SELECT bc.conv_id, bc.bot_id, bc.student_id, u.full_name AS student_name,
-                   bc.question_text, bc.answer_text, bc.asked_at, c.name AS course_name
+                   bc.question_text, bc.answer_text, bc.asked_at, c.name AS course_name,
+                   b.name AS bot_name
             FROM bot_conversation bc
             JOIN users u  ON u.user_id     = bc.student_id
             JOIN bot b    ON b.bot_id      = bc.bot_id
@@ -426,7 +492,8 @@ public class BotDAO implements IDAO<Bot, Integer> {
 
         String recentSql = """
             SELECT bc.conv_id, bc.bot_id, bc.student_id, u.full_name AS student_name,
-                   bc.question_text, bc.answer_text, bc.asked_at, c.name AS course_name
+                   bc.question_text, bc.answer_text, bc.asked_at, c.name AS course_name,
+                   b.name AS bot_name
             FROM bot_conversation bc
             JOIN users u  ON u.user_id     = bc.student_id
             JOIN bot b    ON b.bot_id      = bc.bot_id
@@ -455,6 +522,7 @@ public class BotDAO implements IDAO<Bot, Integer> {
                     c.setConvId(rs.getInt("conv_id"));
                     c.setBotId(rs.getInt("bot_id"));
                     c.setCourseName(rs.getString("course_name"));
+                    c.setBotName(rs.getString("bot_name"));
                     c.setStudentId(rs.getString("student_id"));
                     c.setStudentName(rs.getString("student_name"));
                     c.setQuestion(rs.getString("question_text"));

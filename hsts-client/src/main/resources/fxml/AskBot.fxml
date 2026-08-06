@@ -43,15 +43,18 @@
     <HBox spacing="14" VBox.vgrow="ALWAYS">
         <padding><Insets top="14" right="18" bottom="14" left="18"/></padding>
 
+        <!-- The history used to be a second card here, holding one flat list of
+             everything she had ever asked with every bot mixed together. It took a
+             third of the screen she was trying to ask a question on, and it stopped
+             being readable the moment there was more than a handful. It is behind
+             the button now, grouped by bot. -->
         <VBox spacing="12" prefWidth="310" minWidth="270">
-            <VBox styleClass="card" spacing="8">
-                <Label text="YOUR COURSE BOTS" styleClass="section-title" wrapText="true"/>
-                <ListView fx:id="botList" prefHeight="200"/>
-            </VBox>
             <VBox styleClass="card" spacing="8" VBox.vgrow="ALWAYS">
-                <Label text="WHAT YOU HAVE ASKED" styleClass="section-title" wrapText="true"/>
-                <ListView fx:id="historyList" VBox.vgrow="ALWAYS"/>
-                <Label text="Only you can see this. Your teacher sees how many questions were asked, not who asked them."
+                <Label text="YOUR COURSE BOTS" styleClass="section-title" wrapText="true"/>
+                <ListView fx:id="botList" VBox.vgrow="ALWAYS"/>
+                <Button fx:id="historyButton" text="What you have asked"
+                        onAction="#onShowHistory" maxWidth="Infinity"/>
+                <Label text="Only you can see what you asked. Your teacher sees how many questions were asked, not who asked them."
                        styleClass="caption" wrapText="true"/>
             </VBox>
         </VBox>

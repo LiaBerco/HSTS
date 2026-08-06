@@ -67,6 +67,7 @@ public class FxmlLoadTest {
         "/fxml/Reports.fxml",
         "/fxml/BotManagement.fxml",
         "/fxml/AskBot.fxml",
+        "/fxml/BotHistory.fxml",
         "/fxml/ServerStartup.fxml",
         "/fxml/ServerConsole.fxml",
     };

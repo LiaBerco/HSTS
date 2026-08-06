@@ -20,6 +20,15 @@ public class BotConversation implements Serializable {
     private int botId;
     private String courseName;
 
+    /**
+     * The bot's own name, so her history can be grouped by the bot she asked.
+     *
+     * <p>The id alone cannot be shown to her - "bot 7" means nothing - and the
+     * course name is not enough either, because a course may have several bots
+     * and she may have asked more than one of them.</p>
+     */
+    private String botName;
+
     /** Null on anything a teacher sees - requirement 75. */
     private String studentId;
     private String studentName;
@@ -34,6 +43,7 @@ public class BotConversation implements Serializable {
     public int getConvId()             { return convId; }
     public int getBotId()              { return botId; }
     public String getCourseName()      { return courseName; }
+    public String getBotName()         { return botName; }
     public String getStudentId()       { return studentId; }
     public String getStudentName()     { return studentName; }
     public String getQuestion()        { return question; }
@@ -43,6 +53,7 @@ public class BotConversation implements Serializable {
     public void setConvId(int id)                { this.convId = id; }
     public void setBotId(int botId)              { this.botId = botId; }
     public void setCourseName(String name)       { this.courseName = name; }
+    public void setBotName(String name)          { this.botName = name; }
     public void setStudentId(String id)          { this.studentId = id; }
     public void setStudentName(String name)      { this.studentName = name; }
     public void setQuestion(String question)     { this.question = question; }

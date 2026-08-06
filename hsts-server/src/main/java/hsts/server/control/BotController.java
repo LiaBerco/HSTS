@@ -293,15 +293,25 @@ public class BotController {
     }
 
     /**
-     * Deletes a bot, its material and its history.
+     * Deletes a bot and its material. <b>What happens to the history is the
+     * teacher's choice</b>, made on the screen before anything is destroyed.
      *
-     * <p><b>The history goes with it.</b> Requirement 73 says the questions and
-     * answers are kept, and this destroys them - so the reply says how many were
-     * lost, and the screen asks first. The customer asked for a plain delete knowing
-     * that; the conflict is written down in {@code docs/03_document_updates.md}
-     * rather than hidden.</p>
+     * <p>{@code תיאור מערכת} §6.3 says the system keeps the questions sent to the bot
+     * and the answers received, and that each girl may read her own history. A plain
+     * delete throws that away. Rather than decide for her, the screen offers both:</p>
+     *
+     * <ul>
+     *   <li><b>keep</b> - the bot is retired and stops answering, but every girl can
+     *       still read what she already asked. §6.3 holds.</li>
+     *   <li><b>do not keep</b> - the older behaviour. Bot, material and history go
+     *       together, and the reply says how many records that cost.</li>
+     * </ul>
+     *
+     * <p>Either way the bot vanishes from every list, so nothing else in the system
+     * behaves differently. The tension between the two readings is written up in
+     * {@code docs/03_document_updates.md} rather than hidden.</p>
      */
-    public Response deleteBot(User user, int botId) {
+    public Response deleteBot(User user, int botId, boolean keepHistory) {
         try {
             Bot bot = botDAO.findById(botId);
             if (bot == null) {
@@ -312,7 +322,21 @@ public class BotController {
                 return Response.error(refusal);
             }
             boolean wasActive = bot.isActive();
-            int lost = botDAO.deleteBotAndHistory(botId);
+
+            String outcome;
+            if (keepHistory) {
+                int kept = botDAO.softDeleteBot(botId);
+                outcome = (kept == 0
+                        ? " It had never been used, so there was no history to keep."
+                        : " Its " + kept + " stored question(s) and answer(s) were kept - "
+                          + "the students can still read their own.");
+            } else {
+                int lost = botDAO.deleteBotAndHistory(botId);
+                outcome = (lost == 0
+                        ? " It had never been used."
+                        : " Its " + lost + " stored question(s) and answer(s) "
+                          + "were deleted with it.");
+            }
 
             tellTeachers(bot.getCourseCode(), user.getFullName() + " deleted the bot \""
                     + bot.getName() + "\" from " + bot.getCourseName() + ".");
@@ -321,10 +345,7 @@ public class BotController {
                         + " bot is no longer available.");
             }
             return Response.ok(bot.getCourseCode(),
-                    "Deleted \"" + bot.getName() + "\"."
-                  + (lost == 0 ? " It had never been used."
-                               : " Its " + lost + " stored question(s) and answer(s) "
-                                 + "were deleted with it."));
+                    "Deleted \"" + bot.getName() + "\"." + outcome);
         } catch (SQLException e) {
             return Response.error("Could not delete that bot: " + e.getMessage());
         }

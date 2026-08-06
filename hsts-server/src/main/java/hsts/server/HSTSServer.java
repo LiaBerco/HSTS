@@ -3,6 +3,7 @@ package hsts.server;
 import hsts.common.entity.Exam;
 import hsts.common.entity.Question;
 import hsts.common.entity.User;
+import hsts.common.protocol.BotDeleteRequest;
 import hsts.common.protocol.CommentRequest;
 import hsts.common.protocol.Credentials;
 import hsts.common.protocol.GradeChange;
@@ -433,8 +434,14 @@ public class HSTSServer extends AbstractServer {
                         BotStatusRequest c = (BotStatusRequest) request.getPayload();
                         return botController.setStatus(u, c.getBotId(), c.getStatus());
                     });
+                // Two payloads on purpose. A BotDeleteRequest carries the teacher's
+                // choice about the students' history; a bare Integer is the older
+                // call, and keeps the older meaning - delete the history too - so
+                // nothing written against it changes behaviour underneath it.
                 case BOT_DELETE        -> withUser(client, u ->
-                        botController.deleteBot(u, (Integer) request.getPayload()));
+                        request.getPayload() instanceof BotDeleteRequest d
+                                ? botController.deleteBot(u, d.getBotId(), d.isKeepHistory())
+                                : botController.deleteBot(u, (Integer) request.getPayload(), false));
                 case BOT_DELETE_IMPACT -> withUser(client, u ->
                         botController.describeDeletion(u, (Integer) request.getPayload()));
                 case BOT_ADD_SOURCE    -> withUser(client, u ->

@@ -7,6 +7,7 @@ import hsts.common.entity.KnowledgeSource;
 import hsts.common.enums.BotStatus;
 import hsts.common.enums.KnowledgeSourceType;
 import hsts.common.protocol.BotCreateRequest;
+import hsts.common.protocol.BotDeleteRequest;
 import hsts.common.protocol.BotStatusRequest;
 import hsts.common.protocol.BotUsage;
 import hsts.common.protocol.PushEvent;
@@ -222,10 +223,12 @@ public class BotManagementController extends GUIScreen {
     /**
      * Deleting is two steps, and the first one asks.
      *
-     * <p>The server is asked how many stored questions would go, so the confirmation
-     * can name the number. Requirement 73 says the questions and answers are kept,
-     * and this destroys them - a dialog that said only "are you sure?" would be
-     * hiding the part that matters.</p>
+     * <p>The server is asked how many stored questions are held against the bot, so
+     * the confirmation can name the number. That number is also what decides the
+     * shape of the dialog: with a history to lose the teacher is given the choice
+     * {@code תיאור מערכת} §6.3 makes worth having - retire the bot but let each girl
+     * keep reading her own questions, or delete the lot. With nothing stored there is
+     * nothing to decide, so she is not asked.</p>
      */
     @FXML
     private void onDelete() {
@@ -241,27 +244,60 @@ public class BotManagementController extends GUIScreen {
         if (bot == null) {
             return;
         }
-        String detail = storedQuestions == 0
-                ? "It has never been used, so nothing else goes with it."
-                : "Its " + storedQuestions + " stored question"
-                  + (storedQuestions == 1 ? "" : "s")
-                  + " and answer" + (storedQuestions == 1 ? "" : "s")
-                  + " will be deleted too, and cannot be recovered.";
 
         Alert ask = new Alert(Alert.AlertType.CONFIRMATION);
         ask.initOwner(hsts.client.HSTSApp.getPrimaryStage());
         ask.setTitle("Delete this bot?");
         ask.setHeaderText("Delete \"" + bot.getName() + "\" from " + bot.getCourseName() + "?");
-        ask.setContentText(detail + "\n\nAll the material you gave it is removed as well.");
-        prepareDialog(ask, 460);
 
-        ButtonType deleteIt = new ButtonType("Delete the bot", ButtonBar.ButtonData.OK_DONE);
-        ButtonType keep = new ButtonType("Keep it", ButtonBar.ButtonData.CANCEL_CLOSE);
-        ask.getButtonTypes().setAll(keep, deleteIt);
+        ButtonType keep = new ButtonType("Keep the bot", ButtonBar.ButtonData.CANCEL_CLOSE);
+
+        // Nothing has ever been asked, so there is no history to decide about.
+        // Offering the choice anyway would be asking her to think about nothing.
+        if (storedQuestions == 0) {
+            ask.setContentText("It has never been used, so nothing else goes with it."
+                    + "\n\nAll the material you gave it is removed as well.");
+            prepareDialog(ask, 460);
+            ButtonType deleteIt = new ButtonType("Delete the bot", ButtonBar.ButtonData.OK_DONE);
+            ask.getButtonTypes().setAll(keep, deleteIt);
+            ask.showAndWait().ifPresent(chosen -> {
+                if (chosen == deleteIt) {
+                    send(RequestType.BOT_DELETE, new BotDeleteRequest(bot.getBotId(), false),
+                            REQ_DELETE);
+                } else {
+                    clearMessage();
+                }
+            });
+            return;
+        }
+
+        // It has been used, so the girls have something to lose. She decides, not the
+        // system: the two outcomes are spelled out and neither is the quiet default.
+        String plural = storedQuestions == 1 ? "" : "s";
+        ask.setContentText(
+                "The bot stops answering either way, and all the material you gave it "
+              + "is removed.\n\n"
+              + "But " + storedQuestions + " question" + plural + " and answer" + plural
+              + " from your students are stored against it. Choose what happens to "
+              + (storedQuestions == 1 ? "it" : "them") + ":\n\n"
+              + "•  KEEP THEIR HISTORY - each girl can still read what she asked.\n\n"
+              + "•  DELETE EVERYTHING - the history goes too, and cannot be "
+              + "recovered.");
+        prepareDialog(ask, 520);
+
+        ButtonType deleteKeeping = new ButtonType("Delete, keep their history",
+                ButtonBar.ButtonData.OTHER);
+        ButtonType deleteAll = new ButtonType("Delete everything",
+                ButtonBar.ButtonData.OK_DONE);
+        ask.getButtonTypes().setAll(keep, deleteKeeping, deleteAll);
 
         ask.showAndWait().ifPresent(chosen -> {
-            if (chosen == deleteIt) {
-                send(RequestType.BOT_DELETE, bot.getBotId(), REQ_DELETE);
+            if (chosen == deleteKeeping) {
+                send(RequestType.BOT_DELETE, new BotDeleteRequest(bot.getBotId(), true),
+                        REQ_DELETE);
+            } else if (chosen == deleteAll) {
+                send(RequestType.BOT_DELETE, new BotDeleteRequest(bot.getBotId(), false),
+                        REQ_DELETE);
             } else {
                 clearMessage();
             }

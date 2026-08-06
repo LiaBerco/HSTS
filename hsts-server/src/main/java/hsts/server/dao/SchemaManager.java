@@ -298,6 +298,7 @@ public final class SchemaManager {
                   status      ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'INACTIVE',
                   created_by  CHAR(9)      NOT NULL,
                   created_at  DATETIME     NOT NULL,
+                  deleted_at  DATETIME     NULL,
                   INDEX idx_bot_course (course_code),
                   CONSTRAINT fk_bot_course FOREIGN KEY (course_code) REFERENCES course(course_code)
                 ) ENGINE=InnoDB""");
@@ -421,6 +422,19 @@ public final class SchemaManager {
                 st.executeUpdate("CREATE INDEX idx_bot_course ON bot (course_code)");
             }
             st.executeUpdate("ALTER TABLE bot DROP INDEX course_code");
+        }
+
+        // Deleting a bot now asks whether the students keep their history, so a
+        // deleted bot cannot simply have its row removed: bot_conversation has a
+        // foreign key to it, and the student's own history query joins bot and
+        // course to name the course the question was asked in. Both need the row
+        // to still be there. So a deletion that keeps the history stamps
+        // deleted_at instead, and every query that LISTS bots hides those rows.
+        //
+        // NULL for every existing bot, which is correct - none of them has been
+        // deleted.
+        if (!columnExists(conn, "bot", "deleted_at")) {
+            st.executeUpdate("ALTER TABLE bot ADD COLUMN deleted_at DATETIME NULL");
         }
 
         // The unread badge on a student's results needs to know when she last

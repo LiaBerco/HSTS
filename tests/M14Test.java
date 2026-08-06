@@ -343,6 +343,23 @@ public class M14Test {
         check("a failed question is NOT stored as if it had been answered",
                 afterFailure == historyBeforeFailure);
 
+        // Her history screen groups what she asked BY THE BOT she asked, so every
+        // row has to carry that bot's name. The id alone means nothing to her, and
+        // the course name is not enough because a course may have several bots.
+        List<BotConversation> herRows = (List<BotConversation>)
+                dana.ask(RequestType.BOT_MY_HISTORY, null).getPayload();
+        check("she has something in her history to group", !herRows.isEmpty());
+        check("every row names the bot it was asked of",
+                herRows.stream().allMatch(r -> r.getBotName() != null
+                                            && !r.getBotName().isBlank()));
+        check("and still names the course",
+                herRows.stream().allMatch(r -> r.getCourseName() != null
+                                            && !r.getCourseName().isBlank()));
+        check("requirement 74 - the question, the answer and the time are all there",
+                herRows.stream().allMatch(r -> r.getQuestion() != null
+                                            && r.getAnswer() != null
+                                            && r.getAskedAt() != null));
+
         // ==============================================================
         System.out.println("7. REQUIREMENT 71 - not while she is sitting that course's exam");
         // The demo data has a sitting of a course-01 exam that is open right now.
@@ -568,6 +585,56 @@ public class M14Test {
         check("deleted", cleanDelete.isOk());
         check("and it says so plainly",
                 cleanDelete.getMessage().contains("never been used"));
+
+        // ==============================================================
+        System.out.println("12b. DELETING A BOT BUT KEEPING THE STUDENTS' HISTORY");
+        //
+        // תיאור מערכת 6.3 says the system keeps what was asked and what came back, and
+        // that each girl may read her own. A plain delete throws that away, so the
+        // teacher is now asked which she wants. Everything above tests the throwing
+        // away; this tests the keeping.
+        //
+        // The bot must still disappear completely - from her list and from the girl's
+        // - or "delete" would not mean delete. Only the record survives.
+        Bot survivor = (Bot) maya.ask(RequestType.BOT_CREATE,
+                new BotCreateRequest(course, "Bot whose history survives")).getPayload();
+        maya.ask(RequestType.BOT_ADD_SOURCE, SourceRequest.text(
+                survivor.getBotId(), "Something to read",
+                "A right angle is ninety degrees. Two of them make a straight line."));
+        maya.ask(RequestType.BOT_SET_STATUS,
+                new BotStatusRequest(survivor.getBotId(), BotStatus.ACTIVE));
+
+        Response remembered = dana.ask(RequestType.BOT_ASK,
+                new BotQuestion(course, "Will this question outlive the bot?"));
+        check("the girl asks it something", remembered.isOk());
+        int storedForSurvivor = countRows(db, "bot_conversation",
+                "bot_id = " + survivor.getBotId());
+        check("and it is stored", storedForSurvivor > 0);
+        int herHistoryBefore = ((List<BotConversation>)
+                dana.ask(RequestType.BOT_MY_HISTORY, null).getPayload()).size();
+
+        Response keptDelete = maya.ask(RequestType.BOT_DELETE,
+                new BotDeleteRequest(survivor.getBotId(), true));
+        check("the teacher may delete it AND keep the history", keptDelete.isOk());
+        System.out.println("   " + keptDelete.getMessage());
+        check("and the message says the history was kept",
+                keptDelete.getMessage().contains("kept"));
+        check("the bot is gone from the teacher's list",
+                firstBotNamed(noa, course, "Bot whose history survives") == null);
+        check("gone from the student's list too",
+                ((List<Bot>) dana.ask(RequestType.BOT_AVAILABLE, null).getPayload())
+                        .stream().noneMatch(b -> b.getBotId() == survivor.getBotId()));
+        check("its material went with it",
+                countRows(db, "knowledge_source", "bot_id = " + survivor.getBotId()) == 0);
+        check("but the stored questions and answers STAYED - 6.3 honoured",
+                countRows(db, "bot_conversation", "bot_id = " + survivor.getBotId())
+                        == storedForSurvivor);
+        check("and she can still read her own history",
+                ((List<BotConversation>) dana.ask(RequestType.BOT_MY_HISTORY, null)
+                        .getPayload()).size() == herHistoryBefore);
+        check("deleting it again is refused, exactly as a hard delete would be",
+                !maya.ask(RequestType.BOT_DELETE,
+                        new BotDeleteRequest(survivor.getBotId(), true)).isOk());
 
         // ==============================================================
         System.out.println("13. A TEACHER WITH MORE THAN ONE COURSE");
