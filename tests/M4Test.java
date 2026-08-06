@@ -211,6 +211,47 @@ public class M4Test {
         check("quota 2 honoured exactly", hardGeom == 2);
         check("automatic points also total 100", autoExam.getTotalPoints() == 100);
 
+        System.out.println("6b. ONE LINE, SEVERAL TOPICS - \"any of these\"");
+        //
+        // Requirement 28 splits by "נושאים", topics plural. A line used to hold one,
+        // so "four hard ones from AlgebraX or GeometryX" had to be written as two
+        // lines with the four split by hand - which is a different request: it fixes
+        // how many come from each, and she did not want to fix that.
+        Response several = teacher.ask(RequestType.EXAM_BUILD_DRAFT,
+                ExamBuildCriteria.automatic(course, List.of(
+                        QuestionQuota.anyOfTopics(
+                                List.of("AlgebraX", "GeometryX"), null, 4))));
+        check("a line naming two topics is accepted", several.isOk());
+        Exam severalExam = (Exam) several.getPayload();
+        check("it produced exactly the 4 asked for", severalExam.getQuestionCount() == 4);
+        long fromEither = severalExam.getQuestions().stream()
+                .filter(q -> "AlgebraX".equals(q.getQuestion().getTopic())
+                          || "GeometryX".equals(q.getQuestion().getTopic())).count();
+        check("and every one of them is from one of the two topics", fromEither == 4);
+
+        // The point of the change: it may draw them in any mix, including all from
+        // one topic. Two separate lines could never have done that.
+        long fromAlgebra = severalExam.getQuestions().stream()
+                .filter(q -> "AlgebraX".equals(q.getQuestion().getTopic())).count();
+        System.out.println("   drew " + fromAlgebra + " from AlgebraX and "
+                         + (4 - fromAlgebra) + " from GeometryX");
+
+        Response describedShortfall = teacher.ask(RequestType.EXAM_BUILD_DRAFT,
+                ExamBuildCriteria.automatic(course, List.of(
+                        QuestionQuota.anyOfTopics(
+                                List.of("AlgebraX", "GeometryX"), null, 99))));
+        check("asking for more than both topics hold is refused",
+                !describedShortfall.isOk());
+        check("and the message names BOTH topics, not just the first",
+                describedShortfall.getMessage().contains("AlgebraX")
+                     && describedShortfall.getMessage().contains("GeometryX"));
+
+        check("an empty topic list still means any topic",
+                QuestionQuota.anyOfTopics(List.of(), null, 1).isAnyTopic());
+        check("and a one-topic line still behaves as it always did",
+                new QuestionQuota("AlgebraX", null, 1).matchesTopic("algebrax")
+                     && !new QuestionQuota("AlgebraX", null, 1).matchesTopic("GeometryX"));
+
         System.out.println("7. no question appears twice, even with overlapping quotas");
         Response overlap = teacher.ask(RequestType.EXAM_BUILD_DRAFT,
                 ExamBuildCriteria.automatic(course, List.of(

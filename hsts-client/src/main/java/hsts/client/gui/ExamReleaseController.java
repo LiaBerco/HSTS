@@ -70,6 +70,30 @@ public class ExamReleaseController extends GUIScreen {
     @FXML private Label      statusLabel;
 
     @FXML private ListView<ExamExecution> executionList;
+    @FXML private Button releaseAgainButton;
+
+    // ----- the four steps -----
+    @FXML private Label  stepCountLabel;
+    @FXML private Label  stepTitleLabel;
+    @FXML private javafx.scene.layout.HBox step1Pane;
+    @FXML private javafx.scene.layout.VBox step2Pane;
+    @FXML private javafx.scene.layout.VBox step3Pane;
+    @FXML private javafx.scene.layout.VBox step4Pane;
+    @FXML private Button prevStepButton;
+    @FXML private Button nextStepButton;
+    @FXML private Label  reviewLabel;
+
+    private static final int LAST_STEP = 4;
+
+    private static final String[] STEP_TITLES = {
+            "Which exam are you releasing?",
+            "When may they sit it?",
+            "The code, the time and the tries",
+            "Check it, then release"
+    };
+
+    /** 1-based, because that is what the screen says. */
+    private int currentStep = 1;
 
     /** The approved exam version chosen on the left, or null. */
     private Exam chosen;
@@ -110,6 +134,10 @@ public class ExamReleaseController extends GUIScreen {
         approvedList.getSelectionModel().selectedItemProperty()
                 .addListener((obs, old, exam) -> chooseExam(exam));
 
+        executionList.getSelectionModel().selectedItemProperty()
+                .addListener((obs, old, sitting) ->
+                        releaseAgainButton.setDisable(sitting == null));
+
         approvedFilterHolder.getChildren().add(approvedFilter);
         approvedFilter.searchingIn(e -> e.describe() + " " + e.getCourseName()
                                       + " " + e.getAuthorName())
@@ -119,8 +147,127 @@ public class ExamReleaseController extends GUIScreen {
         controller.setConnectionLostHandler(this::showError);
 
         chooseExam(null);
+        showStep(1);
         reload();
         send(RequestType.EXECUTION_SUGGEST_CODE, null, REQ_CODE);
+    }
+
+    // -----------------------------------------------------------------
+    //  Moving between the steps
+    // -----------------------------------------------------------------
+
+    /**
+     * Shows one step and hides the other three.
+     *
+     * <p>The panes hold the controls this screen has always had. Only which of
+     * them is on screen changes, so nothing here alters what a button does.</p>
+     */
+    private void showStep(int step) {
+        currentStep = Math.max(1, Math.min(LAST_STEP, step));
+
+        javafx.scene.Node[] panes = { step1Pane, step2Pane, step3Pane, step4Pane };
+        for (int i = 0; i < panes.length; i++) {
+            boolean showing = (i + 1) == currentStep;
+            panes[i].setVisible(showing);
+            panes[i].setManaged(showing);
+        }
+
+        stepCountLabel.setText("STEP " + currentStep + " OF " + LAST_STEP);
+        stepTitleLabel.setText(STEP_TITLES[currentStep - 1]);
+
+        prevStepButton.setDisable(currentStep == 1);
+        nextStepButton.setVisible(currentStep < LAST_STEP);
+        nextStepButton.setManaged(currentStep < LAST_STEP);
+
+        if (currentStep == LAST_STEP) {
+            describeForReview();
+        }
+    }
+
+    @FXML
+    private void onNextStep() {
+        String problem = whyCannotLeave(currentStep);
+        if (problem != null) {
+            showError(problem);
+            return;
+        }
+        clearMessage();
+        showStep(currentStep + 1);
+    }
+
+    @FXML
+    private void onPreviousStep() {
+        clearMessage();
+        showStep(currentStep - 1);
+    }
+
+    /**
+     * Why she cannot move on yet, or null when she can.
+     *
+     * <p>These are the same rules {@code onRelease} has always enforced, said at
+     * the moment they are broken rather than at the end. The prerequisite the old
+     * layout never stated is the first of them: nothing about a sitting can be
+     * decided until there is an approved exam to sit.</p>
+     *
+     * <p>The server checks every one of these again, and that is the check that
+     * decides. This only saves her a round trip and puts the cursor in the right
+     * place.</p>
+     */
+    private String whyCannotLeave(int step) {
+        switch (step) {
+            case 1 -> {
+                if (chosen == null) {
+                    return "Choose an approved exam from the list first. If the list "
+                         + "is empty, none of your exams has been approved yet.";
+                }
+            }
+            case 2 -> {
+                LocalDateTime open = readMoment(openDate, openHour, openMinute);
+                LocalDateTime close = readMoment(closeDate, closeHour, closeMinute);
+                if (open == null || close == null) {
+                    return "Set both dates.";
+                }
+                if (!close.isAfter(open)) {
+                    return "The closing moment must be after the opening moment.";
+                }
+            }
+            case 3 -> {
+                String codeProblem = ExecutionCode.describeProblem(codeField.getText());
+                if (codeProblem != null) {
+                    codeField.requestFocus();
+                    return codeProblem;
+                }
+            }
+            default -> { }
+        }
+        return null;
+    }
+
+    /** Step 4 in words: exactly what the class is about to be given. */
+    private void describeForReview() {
+        if (chosen == null) {
+            reviewLabel.setText("No exam chosen. Go back to step 1.");
+            return;
+        }
+        LocalDateTime open = readMoment(openDate, openHour, openMinute);
+        LocalDateTime close = readMoment(closeDate, closeHour, closeMinute);
+
+        StringBuilder text = new StringBuilder();
+        text.append("Exam:  ").append(chosen.describe())
+            .append("  ·  version ").append(chosen.getVersion())
+            .append("\nCourse:  ").append(chosen.getCourseName())
+            .append("\nWritten by:  ").append(chosen.getAuthorName())
+            .append("\n\nOpens:  ").append(open == null ? "(not set)" : open.format(WHEN))
+            .append("\nCloses:  ").append(close == null ? "(not set)" : close.format(WHEN))
+            .append("\n\nCode you read out:  ").append(
+                    codeField.getText() == null || codeField.getText().isBlank()
+                            ? "(none)" : codeField.getText().trim().toUpperCase())
+            .append("\nMinutes allowed:  ").append(durationSpinner.getValue())
+            .append("\nAttempts allowed:  ").append(attemptsText(attemptsSpinner.getValue()))
+            .append("\n\nThe minutes start when each girl types her identity number. ")
+            .append("Anybody still working when the closing moment arrives is handed in ")
+            .append("automatically, however much of her own time is left.");
+        reviewLabel.setText(text.toString());
     }
 
     private void reload() {
@@ -161,6 +308,75 @@ public class ExamReleaseController extends GUIScreen {
     @FXML
     private void onGenerate() {
         send(RequestType.EXECUTION_SUGGEST_CODE, null, REQ_CODE);
+    }
+
+    /**
+     * Release the same exam again - a second class, or a re-sit (requirement 36).
+     *
+     * <p>The sitting already knows which exam it was, so making her find it again in
+     * the list on the left is work the screen can do for her. Her minutes and
+     * attempts come across too, because "release it again" usually means the same
+     * way.</p>
+     *
+     * <p>Two things deliberately do <b>not</b> come across. The <b>window</b>, because
+     * a sitting that ran last Tuesday cannot run then again and a copied date would
+     * be wrong every single time. And the <b>code</b>, because it is the one thing
+     * that must differ: two live sittings sharing a code is two classes able to open
+     * each other's paper. A fresh one is fetched instead.</p>
+     */
+    @FXML
+    private void onReleaseAgain() {
+        ExamExecution previous = executionList.getSelectionModel().getSelectedItem();
+        if (previous == null) {
+            showError("Choose one of your released sittings first.");
+            return;
+        }
+
+        Exam sameVersion = null;
+        Exam anyVersion = null;
+        for (Exam approved : allApproved) {
+            if (!approved.getExamId().equals(previous.getExamId())) {
+                continue;
+            }
+            if (approved.getVersion() == previous.getExamVersion()) {
+                sameVersion = approved;
+            }
+            if (anyVersion == null || approved.getVersion() > anyVersion.getVersion()) {
+                anyVersion = approved;
+            }
+        }
+
+        Exam target = (sameVersion != null) ? sameVersion : anyVersion;
+        if (target == null) {
+            // It was approved when it went out; it need not still be. An edit since
+            // then makes a new version that needs approving on its own.
+            showError("No approved version of " + previous.describeExam()
+                    + " can be released now. It may have been edited since, and the "
+                    + "new version still needs the coordinator's approval.");
+            return;
+        }
+
+        // Show it as chosen in the list too when the filters have not hidden it, so
+        // the left and right sides agree about what is happening.
+        if (approvedList.getItems().contains(target)) {
+            approvedList.getSelectionModel().select(target);
+        }
+        chooseExam(target);
+
+        durationSpinner.getValueFactory().setValue(previous.getAllocatedDuration());
+        attemptsSpinner.getValueFactory().setValue(previous.getMaxAttempts());
+        send(RequestType.EXECUTION_SUGGEST_CODE, null, REQ_CODE);
+
+        showStep(2);
+        if (sameVersion == null) {
+            showMessage("Version " + previous.getExamVersion() + " is no longer approved, "
+                    + "so this is version " + target.getVersion() + ". Set a new date - "
+                    + "the code will be a new one.");
+        } else {
+            showMessage("Same exam, same " + previous.getAllocatedDuration()
+                    + " minutes and " + attemptsText(previous.getMaxAttempts())
+                    + ". Set a new date - the code will be a new one.");
+        }
     }
 
     @FXML
@@ -255,6 +471,10 @@ public class ExamReleaseController extends GUIScreen {
                     chosenExamMetaLabel.setText("Last released with code "
                             + released.getExecutionCode() + ".");
                 }
+                // Back to the start, where the sitting she has just created is now
+                // in "already released by you" - which is the proof it worked, and
+                // the place she would begin from to release it to another class.
+                showStep(1);
             }
             default -> { }
         }
@@ -280,7 +500,10 @@ public class ExamReleaseController extends GUIScreen {
         // the teacher almost always wants.
         durationSpinner.getValueFactory().setValue(exam.getDurationMinutes());
         releaseButton.setDisable(false);
-        clearMessage();
+        // Deliberately not jumping to step 2. Choosing is the work of step 1, and
+        // she may well want to check the "already released" list beside it before
+        // moving on. Saying what comes next is enough.
+        showMessage("Chosen. Press Next to say when they may sit it.");
     }
 
     private LocalDateTime readMoment(DatePicker date, Spinner<Integer> hour, Spinner<Integer> minute) {

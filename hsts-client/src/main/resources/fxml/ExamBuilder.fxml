@@ -13,6 +13,20 @@
       - the points must add up to exactly 100 (מתווה scenario 3, note 3)
       - if the bank cannot meet automatic criteria, nothing is created
         (requirement 29)
+
+    =====================================================================
+    WHY THIS SCREEN IS SIX STEPS AND NOT ONE FORM
+
+    It used to show everything at once: the exam list, the by-hand/automatic
+    choice, the picker, the quota lines, the name, the points, the duration and
+    two text boxes, all on screen together. Every one of those was needed, but
+    nothing said which to do first, and the honest order is not the order they
+    happened to be laid out in.
+
+    So the SAME controls, in the SAME order the work actually happens, one
+    decision at a time, with "Step 3 of 6" on screen so she always knows where
+    she is. Nothing was removed and no button changed what it does - only when
+    it is shown. NFR 21: "user interface quality, friendliness".
 -->
 
 <?import javafx.geometry.Insets?>
@@ -30,6 +44,7 @@
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
 <VBox xmlns="http://javafx.com/javafx"
@@ -55,15 +70,29 @@
         <Button fx:id="backButton" text="Back to menu" onAction="#onBack" styleClass="quiet"/>
     </HBox>
 
-    <!-- ===================== body ===================== -->
-    <HBox spacing="14" VBox.vgrow="ALWAYS">
-        <padding><Insets top="14" right="18" bottom="14" left="18"/></padding>
+    <!-- ===================== where she is =====================
+         Two labels rather than one: the number tells her how far through she is,
+         the sentence tells her what this step is for. -->
+    <HBox spacing="12" alignment="CENTER_LEFT" styleClass="card">
+        <padding><Insets top="9" right="18" bottom="9" left="18"/></padding>
+        <Label fx:id="stepCountLabel" styleClass="section-title" minWidth="-Infinity"
+               text="STEP 1 OF 6"/>
+        <Label fx:id="stepTitleLabel" styleClass="h3" wrapText="true"
+               HBox.hgrow="ALWAYS" maxWidth="Infinity"
+               text="Which course, and which exam"/>
+    </HBox>
 
-        <!-- ===== left: my exams =====
-             Fixed width on purpose: this list is a short index, and giving it
-             growth would steal the width the other two panels actually need. -->
-        <VBox styleClass="card" spacing="10" prefWidth="250" minWidth="210" maxWidth="290">
+    <!-- ===================== the steps =====================
+         One pane visible at a time. They are siblings in a StackPane so each gets
+         the whole body area rather than sharing it. -->
+    <StackPane VBox.vgrow="ALWAYS">
+        <padding><Insets top="14" right="18" bottom="8" left="18"/></padding>
+
+        <!-- ========== step 1: course and which exam ========== -->
+        <VBox fx:id="step1Pane" styleClass="card" spacing="10">
             <Label text="MY EXAMS" styleClass="section-title" wrapText="true"/>
+            <Label styleClass="caption" wrapText="true"
+                   text="Pick the course above. Then start a new exam, or choose one you have already written to edit it - editing keeps the old version in the bank."/>
             <ListView fx:id="examList" VBox.vgrow="ALWAYS"/>
             <HBox spacing="7">
                 <Button fx:id="newExamButton"  text="New"     onAction="#onNewExam"/>
@@ -71,19 +100,29 @@
             </HBox>
         </VBox>
 
-        <!-- ===== middle: choose the questions =====
-             hgrow ALWAYS: without it this panel stayed at its preferred width no
-             matter how wide the window was made, and the question text stayed
-             cut off. It is the panel you read most, so it gets to grow. -->
-        <VBox styleClass="card" spacing="10" prefWidth="430" minWidth="330"
-              HBox.hgrow="ALWAYS">
-            <Label text="CHOOSE QUESTIONS" styleClass="section-title" wrapText="true"/>
-
-            <HBox spacing="14">
-                <RadioButton fx:id="manualRadio"    text="By hand"     toggleGroup="$modeGroup"
+        <!-- ========== step 2: by hand or automatic ========== -->
+        <VBox fx:id="step2Pane" styleClass="card" spacing="14"
+              visible="false" managed="false">
+            <Label text="HOW DO YOU WANT TO CHOOSE THE QUESTIONS?"
+                   styleClass="section-title" wrapText="true"/>
+            <VBox spacing="10">
+                <RadioButton fx:id="manualRadio" text="By hand" toggleGroup="$modeGroup"
                              selected="true"/>
-                <RadioButton fx:id="automaticRadio" text="Automatic"   toggleGroup="$modeGroup"/>
-            </HBox>
+                <Label styleClass="caption" wrapText="true"
+                       text="You see the whole question bank for the course and tick the ones you want."/>
+            </VBox>
+            <VBox spacing="10">
+                <RadioButton fx:id="automaticRadio" text="Automatic" toggleGroup="$modeGroup"/>
+                <Label styleClass="caption" wrapText="true"
+                       text="You say how many questions of which topic and difficulty, and the system picks them. If the bank cannot meet what you asked for, nothing is created and it tells you why."/>
+            </VBox>
+            <Region VBox.vgrow="ALWAYS"/>
+        </VBox>
+
+        <!-- ========== step 3: choose them ========== -->
+        <VBox fx:id="step3Pane" styleClass="card" spacing="10"
+              visible="false" managed="false">
+            <Label text="CHOOSE QUESTIONS" styleClass="section-title" wrapText="true"/>
 
             <!-- manual: tick what you want, with filters above -->
             <VBox fx:id="manualPane" spacing="6" VBox.vgrow="ALWAYS">
@@ -111,8 +150,9 @@
                     styleClass="primary" maxWidth="Infinity"/>
         </VBox>
 
-        <!-- ===== right: the exam itself ===== -->
-        <VBox styleClass="card" spacing="0" minWidth="380" HBox.hgrow="ALWAYS">
+        <!-- ========== step 4: the exam's details ========== -->
+        <VBox fx:id="step4Pane" styleClass="card" spacing="0"
+              visible="false" managed="false">
 
             <VBox spacing="3">
                 <Label fx:id="examTitleLabel" styleClass="h3" wrapText="true"/>
@@ -158,34 +198,61 @@
                         <Spinner fx:id="durationSpinner" editable="true" prefWidth="120"
                                  GridPane.rowIndex="1" GridPane.columnIndex="0"/>
                     </GridPane>
-
-                    <VBox spacing="5">
-                        <Label text="INSTRUCTIONS SHOWN TO THE STUDENTS" styleClass="section-title" wrapText="true"/>
-                        <TextArea fx:id="studentInstructions" prefRowCount="2" wrapText="true"/>
-                    </VBox>
-
-                    <VBox spacing="5">
-                        <Label text="NOTES FOR THE TEACHER  ·  NEVER SHOWN TO A STUDENT"
-                               styleClass="section-title" wrapText="true"/>
-                        <TextArea fx:id="teacherNotes" prefRowCount="2" wrapText="true"/>
-                    </VBox>
                 </VBox>
             </ScrollPane>
+        </VBox>
 
-            <!-- pinned footer, so Save never scrolls away -->
-            <VBox spacing="8">
-                <padding><Insets top="12" right="0" bottom="0" left="0"/></padding>
-                <HBox spacing="10" alignment="CENTER_LEFT">
-                    <Button fx:id="saveButton" text="Save exam" onAction="#onSave"
-                            styleClass="primary" prefWidth="150"/>
-                    <Button fx:id="discardButton" text="Discard" onAction="#onNewExam"
-                            styleClass="quiet"/>
-                    <Region HBox.hgrow="ALWAYS"/>
-                </HBox>
-                <Label fx:id="statusLabel" wrapText="true" text=" "
-                       styleClass="status" maxWidth="Infinity"/>
+        <!-- ========== step 5: the two text blocks ========== -->
+        <VBox fx:id="step5Pane" styleClass="card" spacing="12"
+              visible="false" managed="false">
+            <Label styleClass="caption" wrapText="true"
+                   text="Both are optional. The difference matters: the first is part of the exam paper, the second is never shown to a student."/>
+            <VBox spacing="5" VBox.vgrow="ALWAYS">
+                <Label text="INSTRUCTIONS SHOWN TO THE STUDENTS" styleClass="section-title" wrapText="true"/>
+                <TextArea fx:id="studentInstructions" prefRowCount="2" wrapText="true"
+                          VBox.vgrow="ALWAYS"/>
+            </VBox>
+            <VBox spacing="5" VBox.vgrow="ALWAYS">
+                <Label text="NOTES FOR THE TEACHER  ·  NEVER SHOWN TO A STUDENT"
+                       styleClass="section-title" wrapText="true"/>
+                <TextArea fx:id="teacherNotes" prefRowCount="2" wrapText="true"
+                          VBox.vgrow="ALWAYS"/>
             </VBox>
         </VBox>
-    </HBox>
+
+        <!-- ========== step 6: check it, then save ========== -->
+        <VBox fx:id="step6Pane" styleClass="card" spacing="12"
+              visible="false" managed="false">
+            <Label text="CHECK IT BEFORE YOU SAVE" styleClass="section-title" wrapText="true"/>
+            <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS">
+                <Label fx:id="reviewLabel" wrapText="true" maxWidth="Infinity"/>
+            </ScrollPane>
+            <Label styleClass="caption" wrapText="true"
+                   text="Saving sends the exam to the subject coordinator for approval. It cannot be given to students until she approves it."/>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Button fx:id="saveButton" text="Save exam" onAction="#onSave"
+                        styleClass="primary" prefWidth="150"/>
+                <Button fx:id="discardButton" text="Discard" onAction="#onDiscard"
+                        styleClass="quiet"/>
+                <Region HBox.hgrow="ALWAYS"/>
+            </HBox>
+        </VBox>
+    </StackPane>
+
+    <!-- ===================== moving between steps =====================
+         Pinned below the steps, so Back and Next never scroll away and the status
+         line is always in the same place whatever step she is on. -->
+    <VBox spacing="8">
+        <padding><Insets top="0" right="18" bottom="14" left="18"/></padding>
+        <HBox spacing="10" alignment="CENTER_LEFT">
+            <Button fx:id="prevStepButton" text="Back" onAction="#onPreviousStep"
+                    styleClass="quiet" prefWidth="120"/>
+            <Button fx:id="nextStepButton" text="Next" onAction="#onNextStep"
+                    styleClass="primary" prefWidth="120"/>
+            <Region HBox.hgrow="ALWAYS"/>
+        </HBox>
+        <Label fx:id="statusLabel" wrapText="true" text=" "
+               styleClass="status" maxWidth="Infinity"/>
+    </VBox>
 
 </VBox>

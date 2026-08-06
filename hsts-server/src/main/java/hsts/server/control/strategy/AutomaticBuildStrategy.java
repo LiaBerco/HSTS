@@ -109,8 +109,10 @@ public class AutomaticBuildStrategy implements ExamBuildStrategy {
     private List<Question> matching(List<Question> pool, QuestionQuota quota) {
         List<Question> result = new ArrayList<>();
         for (Question question : pool) {
-            boolean topicOk = quota.isAnyTopic()
-                    || quota.getTopic().equalsIgnoreCase(question.getTopic());
+            // matchesTopic, not getTopic: a line may now name several topics and
+            // means "any of these". Comparing against the first would quietly
+            // ignore the rest.
+            boolean topicOk = quota.matchesTopic(question.getTopic());
             boolean levelOk = quota.isAnyDifficulty()
                     || quota.getDifficulty() == question.getDifficulty();
             if (topicOk && levelOk) {

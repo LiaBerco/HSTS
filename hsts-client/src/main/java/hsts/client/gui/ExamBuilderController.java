@@ -95,6 +95,34 @@ public class ExamBuilderController extends GUIScreen {
     @FXML private Button   discardButton;
     @FXML private Label    statusLabel;
 
+    // ----- the six steps -----
+    @FXML private Label  stepCountLabel;
+    @FXML private Label  stepTitleLabel;
+    @FXML private VBox   step1Pane;
+    @FXML private VBox   step2Pane;
+    @FXML private VBox   step3Pane;
+    @FXML private VBox   step4Pane;
+    @FXML private VBox   step5Pane;
+    @FXML private VBox   step6Pane;
+    @FXML private Button prevStepButton;
+    @FXML private Button nextStepButton;
+    @FXML private Label  reviewLabel;
+
+    private static final int LAST_STEP = 6;
+
+    /** What each step is for, shown beside "STEP n OF 6". */
+    private static final String[] STEP_TITLES = {
+            "Which course, and which exam",
+            "How do you want to choose the questions?",
+            "Choose the questions",
+            "Name it, set the points and the duration",
+            "Anything to tell the students, or yourself",
+            "Check it, then save"
+    };
+
+    /** 1-based, because that is what the screen says. */
+    private int currentStep = 1;
+
     /** The exam being composed. Null id means it has never been saved. */
     private Exam draft;
 
@@ -153,6 +181,7 @@ public class ExamBuilderController extends GUIScreen {
         controller.setConnectionLostHandler(this::showError);
 
         startNewExam();
+        showStep(1);
         send(RequestType.COURSE_LIST_MINE, null, REQ_COURSES);
         send(RequestType.EXAM_LIST_MINE, null, REQ_MY_EXAMS);
     }
@@ -179,6 +208,115 @@ public class ExamBuilderController extends GUIScreen {
     }
 
     // -----------------------------------------------------------------
+    //  Moving between the steps
+    // -----------------------------------------------------------------
+
+    /**
+     * Shows one step and hides the other five.
+     *
+     * <p>The panes are the same controls this screen has always had. Only which of
+     * them is on screen changes, so nothing here can alter what a button does - it
+     * decides when she is offered it.</p>
+     */
+    private void showStep(int step) {
+        currentStep = Math.max(1, Math.min(LAST_STEP, step));
+
+        VBox[] panes = { step1Pane, step2Pane, step3Pane, step4Pane, step5Pane, step6Pane };
+        for (int i = 0; i < panes.length; i++) {
+            boolean showing = (i + 1) == currentStep;
+            panes[i].setVisible(showing);
+            panes[i].setManaged(showing);
+        }
+
+        stepCountLabel.setText("STEP " + currentStep + " OF " + LAST_STEP);
+        stepTitleLabel.setText(STEP_TITLES[currentStep - 1]);
+
+        prevStepButton.setDisable(currentStep == 1);
+        // The last step's action is Save, which is on the step itself. A Next
+        // button there would point at nothing.
+        nextStepButton.setVisible(currentStep < LAST_STEP);
+        nextStepButton.setManaged(currentStep < LAST_STEP);
+
+        if (currentStep == LAST_STEP) {
+            describeForReview();
+        }
+    }
+
+    @FXML
+    private void onNextStep() {
+        String problem = whyCannotLeave(currentStep);
+        if (problem != null) {
+            showError(problem);
+            return;
+        }
+        // Whatever she typed on 4 and 5 belongs to the draft before she walks away
+        // from it, or the review on 6 would describe an exam she has not got.
+        if ((currentStep == 4 || currentStep == 5) && draft != null) {
+            readFormIntoDraft();
+        }
+        clearMessage();
+        showStep(currentStep + 1);
+    }
+
+    @FXML
+    private void onPreviousStep() {
+        if ((currentStep == 4 || currentStep == 5) && draft != null) {
+            readFormIntoDraft();
+        }
+        clearMessage();
+        showStep(currentStep - 1);
+    }
+
+    /**
+     * Why she cannot move on yet, or null when she can.
+     *
+     * <p>These are the same conditions the buttons already enforced - a course
+     * before building, a built draft before there is anything to name. Saying so
+     * when she presses Next, rather than letting her walk into a later step that
+     * cannot work, is the point of the change.</p>
+     */
+    private String whyCannotLeave(int step) {
+        return switch (step) {
+            case 1 -> courseCombo.getValue() == null
+                    ? "Choose a course at the top first." : null;
+            case 3 -> (draft == null || draft.getQuestions().isEmpty())
+                    ? "Press \"Build draft\" first - there are no questions in the "
+                      + "exam yet." : null;
+            default -> null;
+        };
+    }
+
+    /** Step 6 in words: what she is about to save, and whether it is ready. */
+    private void describeForReview() {
+        if (draft == null || draft.getQuestions().isEmpty()) {
+            reviewLabel.setText("There is no draft yet. Go back to step 3 and press "
+                              + "\"Build draft\".");
+            return;
+        }
+        readFormIntoDraft();
+
+        int total = draft.getTotalPoints();
+        StringBuilder text = new StringBuilder();
+        text.append("Name:  ")
+            .append(draft.getName() == null || draft.getName().isBlank()
+                    ? "(none yet - it cannot be saved without one)" : draft.getName())
+            .append("\n\nQuestions:  ").append(draft.getQuestionCount())
+            .append("\nPoints:  ").append(total).append(" of ")
+            .append(Exam.REQUIRED_TOTAL_POINTS)
+            .append(total == Exam.REQUIRED_TOTAL_POINTS
+                    ? "  -  correct" : "  -  must be exactly "
+                      + Exam.REQUIRED_TOTAL_POINTS + ", go back to step 4")
+            .append("\nDuration:  ").append(draft.getDurationMinutes()).append(" minutes")
+            .append("\n\nInstructions for the students:  ")
+            .append(draft.getInstructionsForStudents() == null
+                    ? "(none)" : draft.getInstructionsForStudents())
+            .append("\n\nNotes for you only:  ")
+            .append(draft.getNotesForTeacher() == null
+                    ? "(none)" : draft.getNotesForTeacher());
+        reviewLabel.setText(text.toString());
+    }
+
+    // -----------------------------------------------------------------
     //  Buttons
     // -----------------------------------------------------------------
 
@@ -186,7 +324,17 @@ public class ExamBuilderController extends GUIScreen {
     private void onNewExam() {
         examList.getSelectionModel().clearSelection();
         startNewExam();
-        showMessage("Composing a new exam. Choose questions, then Build draft.");
+        showStep(2);
+        showMessage("Composing a new exam. Choose how you want to pick the questions.");
+    }
+
+    /** Throw the draft away and go back to the list it came from. */
+    @FXML
+    private void onDiscard() {
+        examList.getSelectionModel().clearSelection();
+        startNewExam();
+        showStep(1);
+        showMessage("Draft discarded. Nothing was saved.");
     }
 
     @FXML
@@ -332,7 +480,18 @@ public class ExamBuilderController extends GUIScreen {
             case REQ_MY_EXAMS -> examList.setItems(
                     FXCollections.observableArrayList((List<Exam>) response.getPayload()));
             case REQ_BANK -> picker.setQuestions((List<Question>) response.getPayload());
-            case REQ_TOPICS -> topics = (List<String>) response.getPayload();
+            case REQ_TOPICS -> {
+                topics = (List<String>) response.getPayload();
+                // A quota line offers the topics of the course it was made for, and
+                // this arrives when the course changes. Lines left from the previous
+                // course would tick topics this one does not have - and now that the
+                // topics are ticked from a menu rather than typed, she could not
+                // correct one by hand. Start them again against the new bank.
+                if (!quotaBox.getChildren().isEmpty()) {
+                    quotaBox.getChildren().clear();
+                    onAddQuota();
+                }
+            }
             case REQ_BUILD -> {
                 buildButton.setDisable(false);
                 // The build request carries only the criteria, so the draft that
@@ -344,14 +503,23 @@ public class ExamBuilderController extends GUIScreen {
                 draft = (Exam) response.getPayload();
                 readFormIntoDraft();
                 showDraft(draft, false);
+                // The questions exist now, so the next thing she has to do is name
+                // it and settle the points. Take her there rather than leave her on
+                // a step whose work is finished.
+                showStep(4);
                 showSuccess(response.getMessage());
             }
-            case REQ_GET -> showDraft((Exam) response.getPayload(), true);
+            case REQ_GET -> {
+                // She picked an exam to edit, so its details are what she wants.
+                showDraft((Exam) response.getPayload(), true);
+                showStep(4);
+            }
             case REQ_SAVE, REQ_EDIT -> {
                 saveButton.setDisable(false);
                 showSuccess(response.getMessage());
                 send(RequestType.EXAM_LIST_MINE, null, REQ_MY_EXAMS);
                 showDraft((Exam) response.getPayload(), true);
+                showStep(LAST_STEP);
             }
             case REQ_VERSIONS -> showExamVersions((List<Exam>) response.getPayload());
             default -> { }
@@ -575,19 +743,55 @@ public class ExamBuilderController extends GUIScreen {
          * line instead of off the end.</p>
          */
         private final javafx.scene.layout.FlowPane box;
-        private final ComboBox<String> topic = new ComboBox<>();
+
+        /**
+         * Topics, ticked rather than picked one at a time.
+         *
+         * <p>A line may name several - "four hard ones, from Fractions or
+         * Decimals" - so a box holding one value cannot say what she means. Ticks
+         * in a menu rather than ctrl-click in a list, for the same reason the
+         * question picker uses them: a selection you can see, that needs no
+         * instructions, and that cannot be lost by a stray click. The button's own
+         * text is the answer, so she can read the line back without opening
+         * anything.</p>
+         */
+        private final javafx.scene.control.MenuButton topic =
+                new javafx.scene.control.MenuButton();
+        private final List<javafx.scene.control.CheckMenuItem> topicItems =
+                new ArrayList<>();
+
         private final ComboBox<DifficultyLevel> difficulty = new ComboBox<>();
         private final Spinner<Integer> count = new Spinner<>(1, 100, 5);
 
         QuotaRow(List<String> availableTopics) {
-            // The topic box grows with the panel. At a fixed width it showed
+            // The topic button grows with the panel. At a fixed width it showed
             // "any tc" and the difficulty box showed "...", which told the
             // teacher nothing about what she had actually chosen.
-            topic.setEditable(true);
-            topic.setPromptText("any topic");
-            topic.setItems(FXCollections.observableArrayList(availableTopics));
             topic.setMinWidth(140);
             topic.setPrefWidth(160);
+            topic.setMaxWidth(260);
+            for (String available : availableTopics) {
+                javafx.scene.control.CheckMenuItem item =
+                        new javafx.scene.control.CheckMenuItem(available);
+                item.selectedProperty().addListener((o, a, b) -> describeChosenTopics());
+                topicItems.add(item);
+                topic.getItems().add(item);
+            }
+            if (topicItems.isEmpty()) {
+                // No topics on this course's questions yet. Saying so beats an
+                // empty menu that looks broken.
+                javafx.scene.control.MenuItem none =
+                        new javafx.scene.control.MenuItem("no topics in this course's bank");
+                none.setDisable(true);
+                topic.getItems().add(none);
+            } else {
+                javafx.scene.control.MenuItem clear =
+                        new javafx.scene.control.MenuItem("Any topic (clear the ticks)");
+                clear.setOnAction(e -> topicItems.forEach(i -> i.setSelected(false)));
+                topic.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+                topic.getItems().add(clear);
+            }
+            describeChosenTopics();
 
             difficulty.setPromptText("any level");
             difficulty.setItems(FXCollections.observableArrayList(DifficultyLevel.values()));
@@ -616,20 +820,47 @@ public class ExamBuilderController extends GUIScreen {
             return box;
         }
 
+        /** Every topic ticked on this line. Empty means she does not mind. */
+        private List<String> chosenTopics() {
+            List<String> chosen = new ArrayList<>();
+            for (javafx.scene.control.CheckMenuItem item : topicItems) {
+                if (item.isSelected()) {
+                    chosen.add(item.getText());
+                }
+            }
+            return chosen;
+        }
+
+        /**
+         * The button says what is ticked, so the line reads back without opening it.
+         *
+         * <p>Names while they fit, then a count. Three topic names side by side do
+         * not fit in a box that is allowed to be 140 wide, and half a name is worse
+         * than an honest number.</p>
+         */
+        private void describeChosenTopics() {
+            List<String> chosen = chosenTopics();
+            if (chosen.isEmpty()) {
+                topic.setText("any topic");
+            } else if (chosen.size() == 1) {
+                topic.setText(chosen.get(0));
+            } else if (chosen.size() == 2) {
+                topic.setText(chosen.get(0) + " or " + chosen.get(1));
+            } else {
+                topic.setText(chosen.size() + " topics");
+            }
+            topic.setTooltip(new javafx.scene.control.Tooltip(chosen.isEmpty()
+                    ? "Any topic. Tick the ones you want."
+                    : "Any question from: " + String.join(", ", chosen)));
+        }
+
         /** Null when this line asks for nothing. */
         QuestionQuota toQuota() {
             Integer howMany = count.getValue();
             if (howMany == null || howMany <= 0) {
                 return null;
             }
-            String topicText = topic.getEditor().getText();
-            if (topicText == null || topicText.isBlank()) {
-                topicText = topic.getValue();
-            }
-            return new QuestionQuota(
-                    (topicText == null || topicText.isBlank()) ? null : topicText.trim(),
-                    difficulty.getValue(),
-                    howMany);
+            return QuestionQuota.anyOfTopics(chosenTopics(), difficulty.getValue(), howMany);
         }
     }
 }
