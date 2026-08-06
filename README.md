@@ -8,7 +8,7 @@ per-course AI study bot. Java over TCP/IP with a MySQL database, delivered as tw
 runnable jars on two separate machines.
 
 > **Status: milestones 1–15 complete.** Every use case has a screen and a server
-> path behind it, verified by **1126 checks across 19 test suites**. What remains
+> path behind it, verified by **1147 checks across 19 test suites**. What remains
 > is milestone 16: running the Assignment 1 acceptance tests by hand, finishing
 > the document redlines, and the two-laptop LAN test. See
 > [CHANGELOG.md](CHANGELOG.md) and [docs/HANDOVER.md](docs/HANDOVER.md).

@@ -180,9 +180,17 @@ The system keeps the questions sent to the bot and the answers received.
 
 ### What the system now does
 
-A teacher may **delete a bot**, and its stored questions and answers are deleted
-with it. Requirement 73 is therefore satisfied for the life of the bot and no
-longer.
+A teacher may **delete a bot**, and when she does she is asked **what should
+happen to what the students already asked it**:
+
+| Her choice | What happens |
+|---|---|
+| **Keep their history** | The bot is retired and stops answering, its material is removed, but every girl can still read her own questions and the answers she got. Requirement 73 and §6.3 both hold |
+| **Delete everything** | Bot, material and history go together. The reply says how many records that cost |
+
+She is only asked when there is something to lose. A bot nobody has ever used
+gets a plain confirmation, because offering a choice about nothing is one more
+thing to read.
 
 ### Why
 
@@ -191,20 +199,34 @@ a simple way"*. The alternative reading of requirement 73 - refuse to delete
 anything that has ever been used - would leave a teacher permanently stuck with a
 bot she created by mistake, and there is no requirement asking for that either.
 
-The conflict is **narrowed rather than ignored**:
+Originally the system resolved that by always deleting the history, and recorded
+the conflict here. **That was the system deciding, once, for every teacher and
+every bot.** The teacher is the one who knows whether a class still needs what it
+asked; she is now the one who says. Requirement 73 can be satisfied in full, and
+a bot created by mistake can still be removed without trace.
 
-- deleting requires confirmation, and the confirmation **names how many stored
-  questions will be destroyed**, so the cost is stated before it is paid;
-- the count comes from the server, so it is the real number;
+The remaining honesty is small and worth stating:
+
+- the count of stored questions comes from the server, so it is the real number,
+  and it is shown before either choice is taken;
 - deactivating (requirement 60) remains the way to take a bot out of service
-  **without** losing anything, and is what the screen recommends;
-- nothing else in the system deletes a conversation.
+  while keeping **everything**, material included, and is still the gentler move;
+- **"delete everything" still destroys history that §6.3 says is kept.** It is
+  now a choice a teacher makes knowingly rather than a rule of the system.
+
+### How it is done, since it affects the schema
+
+`bot` carries a nullable `deleted_at`. Keeping the history means the row cannot
+be removed: `bot_conversation` has a foreign key to it, and a student's own
+history query joins `bot` and `course` to name the course she asked in. A
+deletion that keeps the history stamps `deleted_at`; every query that *lists*
+bots hides a stamped row, so to a teacher and to a student the bot is gone.
 
 ### Suggested wording
 
-> 73. המערכת תשמור את השאלות שנשלחו לבוט ואת התשובות שהתקבלו, כל עוד הבוט קיים.
->     מחיקת בוט מוחקת גם את היסטוריית השיחות שלו, ולכן היא דורשת אישור מפורש
->     שמציין את מספר הרשומות שיימחקו.
+> 73. המערכת תשמור את השאלות שנשלחו לבוט ואת התשובות שהתקבלו. בעת מחיקת בוט
+>     המורה תתבקש לבחור אם היסטוריית השיחות תישמר עבור התלמידות או תימחק יחד עם
+>     הבוט. הבחירה מוצגת יחד עם מספר הרשומות המושפעות.
 
 ---
 

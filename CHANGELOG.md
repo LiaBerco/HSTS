@@ -3448,3 +3448,306 @@ which reads the rows itself, was never affected. Only what the student was told.
 | Fresh sitting, nothing answered | "10 of 10 answered" | **"0 of 10 answered"** |
 | Two questions answered | "10 of 10 answered" | **"2 of 10 answered"** |
 | Hand in with 8 blank | no warning | *"You have answered 2 of 10 questions. Unanswered questions are marked wrong. Hand in anyway?"* |
+
+---
+
+## The teacher decides what happens to the history, and building an exam becomes six steps · 2026-08-05
+
+Two changes asked for by the user, plus the run that proves the repository is
+sound on this machine.
+
+### The state before anything was touched
+
+The fork had never had a full suite run against it. It has now, twice with a
+reset between: **1126 checks across 19 suites, 0 failures**, 21/21 screens
+loading and 19/19 with no cut-off text. That is the same 1126 the original
+repository recorded *before* Gal's two fixes, so the figure is now measured
+rather than assumed. Both of those fixes were read in the source and are
+present.
+
+### Deleting a bot no longer decides for her
+
+`תיאור מערכת` §6.3 says the system keeps the questions sent to the bot and the
+answers received, and that each girl may read her own history. Deleting a bot
+destroyed all of it. That was a deliberate decision, written up in
+`docs/03_document_updates.md` §7 - but it was the *system's* decision, taken
+once, for every teacher and every bot.
+
+Now the teacher chooses, on the screen, before anything is destroyed:
+
+- **keep their history** - the bot is retired and stops answering, but every
+  girl can still read what she already asked;
+- **delete everything** - what it did before, and the reply still says how many
+  records that cost.
+
+The dialog only asks when there is something to lose. A bot nobody ever used
+gets the plain two-button confirmation it had before, because offering a choice
+about nothing is just another thing to read.
+
+**How.** Keeping the history means the bot row cannot simply be removed:
+`bot_conversation` has a foreign key to it, and the girl's own history query
+joins `bot` and `course` to name the course she asked in. Both need the row. So
+`bot` gains a nullable `deleted_at`, and a deletion that keeps the history
+stamps it instead of deleting the row. `BotDAO.baseSelect()` - the one place
+every *listing* query starts - now carries `WHERE b.deleted_at IS NULL`, so a
+stamped bot is invisible to teachers and to students alike, and a fifth caller
+cannot forget the filter. The material goes either way: it exists to answer
+questions, and this bot will not answer any more.
+
+`BOT_DELETE` accepts **two** payloads on purpose. A `BotDeleteRequest` carries
+her choice; a bare `Integer` is the older call and keeps the older meaning, so
+nothing written against it changes behaviour underneath it. That is why the
+nineteen existing checks in `M14Test` still pass untouched.
+
+**Verified:** ten new checks in `M14Test` - the bot vanishes from the teacher's
+list *and* the student's, its material goes, the stored questions and answers
+stay, the girl can still read her own, and deleting it again is refused exactly
+as a hard delete would be. `M14Test` went from 153 to 163, and the suite total
+from 1126 to **1136**, with every other suite's count unchanged.
+
+### Building an exam is now six steps instead of one form
+
+The user's words: it should be clear *when you need to do something*. The
+builder showed everything at once - the exam list, the by-hand/automatic choice,
+the picker, the quota lines, the name, the points, the duration and two text
+boxes - and nothing said which to do first. Every control was needed; the order
+was left to the reader, and the order they happened to be laid out in was not
+the order the work happens in.
+
+Same controls, same order the work actually happens, one decision at a time:
+
+| Step | |
+|---|---|
+| 1 | Which course, and which exam |
+| 2 | How do you want to choose the questions? |
+| 3 | Choose them |
+| 4 | Name it, set the points and the duration |
+| 5 | Anything to tell the students, or yourself |
+| 6 | Check it, then save |
+
+with **"STEP 3 OF 6"** on screen throughout, and Back and Next pinned below so
+they never scroll away.
+
+**Nothing was removed and no button changed what it does.** Every `fx:id` and
+every handler is the one that was there before; what changed is which of them is
+on screen. The three checks that used to be scattered across the buttons are now
+said at the moment she presses Next - no course chosen, no draft built - so she
+is stopped before walking into a step that cannot work rather than after. Step 6
+describes what she is about to save in words, including whether the points come
+to 100.
+
+Two places move her without being asked, because the next thing to do is
+obvious: a draft that has just been built jumps to step 4, and so does an exam
+she picks from the list to edit. **Discard** got its own handler rather than
+sharing New's, so it returns to the list it came from.
+
+Gal's fix survives intact: `readFormIntoDraft()` is still called when the built
+draft arrives, and now also whenever she steps away from step 4 or 5, so her
+typing belongs to the draft before the review describes it.
+
+**Verified:** the four screen harnesses - 21/21 screens load with every `fx:id`
+wired, 19/19 with no cut-off text at four window sizes, badges 49/49, behaviour
+49/49. `FxmlLoadTest` earned its keep immediately: the first version of the file
+had a row of hyphens inside an XML comment, which is illegal, and the harness
+caught it before it was ever run by hand.
+
+### One quota line may now name several topics
+
+Asked for while trying the new builder. A line of an automatic build held exactly
+one topic, so *"four hard questions, from Fractions or Decimals"* had to be
+written as two lines with the four split by hand - and that is **a different
+request**. Splitting it two and two fixes how many come from each, which is
+precisely what she did not want to fix; the bank might hold one of the first and
+plenty of the second. Requirement 28 says the split is "על פי נושאים", topics
+plural, and one topic per line could not express it.
+
+Several topics on a line now mean **any of these**. `QuestionQuota` holds a list
+rather than a string, and `matchesTopic` decides whether a question belongs to
+the line. The server was reading `getTopic()` directly, which would have silently
+matched only the first of three, so it reads `matchesTopic` now. `getTopic()`
+stays, because plenty of places still show a single topic, with a comment saying
+what it must not be used for.
+
+`QuestionQuota.anyOfTopics(...)` is a static method rather than a second
+constructor. As a constructor it made `new QuestionQuota(null, null, 3)` -
+written in `M4Test` to mean "any topic, any difficulty" - ambiguous between
+`String` and `List<String>`, and the suite stopped compiling. The compiler
+caught it; worth recording because the run that follows a silent compile failure
+reports the *previous* build's numbers and looks like a pass.
+
+On screen the topic box became a menu of **ticks**, for the same reason the
+question picker uses them rather than ctrl-click: a selection you can see, that
+needs no instructions, and that a stray click cannot wipe. The button's own text
+reads the line back - "any topic", one name, "X or Y", then "3 topics" once names
+stop fitting - with the full list in a tooltip, and an "Any topic (clear the
+ticks)" item to undo it.
+
+**One capability was deliberately dropped:** the old box was editable, so a topic
+could be *typed* rather than chosen. Typing a topic that is not in the course's
+bank can only ever match zero questions, so the free-text path could produce
+nothing but the "not enough questions" message. It is worth saying out loud
+rather than leaving to be discovered.
+
+**Verified:** seven new checks in `M4Test` - a two-topic line is accepted,
+produces exactly the four asked for, every one of them from one of the two, the
+shortfall message names *both* topics rather than the first, an empty list still
+means any topic, and a one-topic line still behaves exactly as it always did.
+`M4Test` went from 53 to 60. The mix is genuinely free: the run drew **1 from
+AlgebraX and 3 from GeometryX**, which two separate lines could never have done.
+
+### Releasing an exam becomes four steps
+
+The second screen to get the treatment, and chosen over the other three because
+it has something the builder did not: **a prerequisite the layout never stated.**
+Nothing about a sitting can be decided until an approved exam is chosen, and
+"approved" is the coordinator's decision, not the author's. The old screen sat
+there fully editable beside an empty selection, so the dates, the code and both
+spinners could all be filled in before discovering that the one thing that
+mattered had not been done.
+
+| Step | |
+|---|---|
+| 1 | Which exam are you releasing? |
+| 2 | When may they sit it? |
+| 3 | The code, the time and the tries |
+| 4 | Check it, then release |
+
+Four, because four is what the work has. The code, the minutes and the attempts
+share a step because they are one thought - the rules of this particular sitting
+- and splitting them would be padding rather than clarity.
+
+**The chosen exam stays on screen for every step.** Three steps of dates, codes
+and spinners with nothing saying which exam they belong to is how the wrong class
+gets the wrong paper.
+
+The checks `onRelease` has always made are now said at the moment they are
+broken: no exam chosen, dates unset, closing moment not after the opening one, a
+code that is not four letters or digits. Same rules, same wording, said three
+steps earlier. The server still checks every one of them again, and that is the
+check that decides.
+
+Step 4 spells out what the class is about to be given - exam, version, course,
+author, both moments, the code in capitals, the minutes and the attempts - and
+repeats the thing that surprises people: the minutes start when each girl types
+her identity number, and anybody still working when the closing moment arrives is
+handed in however much of her own time is left.
+
+Two deliberate choices about movement. Picking an exam does **not** jump to step
+2, because she may want to check "already released by you" beside it first - that
+list is on step 1 for exactly that reason, and a message says what comes next
+instead. A successful release returns to step 1, where the sitting she has just
+created is now in that list: the proof it worked, and the place she would start
+from to release it to a second class.
+
+**Verified:** the four screen harnesses - 21/21 screens load with every `fx:id`
+wired, 19/19 with no cut-off text at four window sizes, badges 49/49, behaviour
+49/49.
+
+### "Release this one again", under the list of what is already out
+
+Asked for from the screen: clicking a sitting in **ALREADY RELEASED BY YOU** did
+nothing, and releasing the same exam to a second class meant finding it again by
+hand in the list on the left. The sitting already knows which exam it was, so
+that was work the screen could do for her. Requirement 36 says the same exam may
+be released many times; this is the path for it.
+
+Choosing a sitting enables a button under that list. It carries across:
+
+- **the exam**, matched by id and version;
+- **the minutes and the attempts**, because "again" usually means the same way.
+
+Two things deliberately do **not** carry across. The **window**, because a
+sitting that ran last Tuesday cannot run then again and a copied date would be
+wrong every single time. And the **code**: it is the one thing that must differ,
+since two live sittings sharing a code is two classes able to open each other's
+paper. A fresh one is fetched instead, and the message says so.
+
+**The version it went out with need not still be approved.** An edit since then
+creates a new version that needs approving on its own. So the search is for that
+exact version first, then the highest approved version of the same exam, and the
+message says plainly when it has had to move her to a different one. When
+nothing of that exam is approved any more, it says that instead of failing
+quietly.
+
+It lands her on step 2, the dates, which is the first thing that genuinely has
+to change.
+
+**Verified:** the four screen harnesses - 21/21 screens load with every `fx:id`
+wired, including the new button, 19/19 with no cut-off text at four window sizes,
+badges 49/49, behaviour 49/49.
+
+### Her bot history moves behind a button, and is grouped by the bot she asked
+
+Two problems with the old shape, both reported from the screen. It was a card on
+the asking screen holding **one flat list of everything she had ever asked**, every
+bot mixed together, newest first - so it took a third of the screen she was
+trying to compose a question on, and once she had asked more than a handful,
+finding what the Geometry bot told her last week meant reading past everything
+she had asked Mechanics since.
+
+`BotHistory.fxml` is a window now, opened by **"What you have asked (12)"** under
+her bot list - the count is on the button, so she can see there is something
+there without opening it. Inside, the bots she has asked are on the left with a
+count each, and that bot's exchanges are on the right, newest first, question
+above answer with the time. Requirement 74 wants the question, the answer and the
+time; all three are still there, and easier to find.
+
+A window rather than a dialog, like the version histories, so it can be left open
+beside the question she is composing - which is the moment anybody wants to look
+back at what a bot already told her.
+
+**The record had to learn the bot's name.** `BotConversation` carried `botId` and
+the course, which is not enough to group by: "bot 7" means nothing to her, and a
+course may have several bots. Both conversation queries now select `b.name AS
+bot_name`. Grouping is by **id**, not by name, because two bots on one course may
+be called similar things - and because a bot deleted with its history kept has a
+row but no name worth showing, which the window renders as "A deleted bot" rather
+than a blank.
+
+The window makes no server calls. It is handed the list the asking screen already
+holds, so the button costs no round trip.
+
+`shorten()` went with the old cell, having no other caller.
+
+**Verified:** `FxmlLoadTest` now loads **22** screens rather than 21 - the new
+window was added to its list, because a screen the harness does not know about is
+a screen whose broken `fx:id` reaches the demo. 22/22 load, 19/19 no cut-off
+text, badges 49/49, behaviour 49/49. Four new checks in `M14Test`: every history
+row names its bot, still names its course, and carries the question, the answer
+and the time.
+
+### The filter could eat the list it was filtering
+
+Reported from the principal's screen with a picture, and a real defect rather
+than a matter of taste. Her **Question bank** tab showed the course buttons, then
+forty-odd TOPIC buttons wrapped onto eight lines, then the difficulty buttons -
+and then nothing. The list said **"180 of 180 shown"** at the top and was zero
+pixels tall underneath. The screen looked like a question bank with no questions
+in it, while correctly reporting that it held a hundred and eighty.
+
+`FilterBar` is a `VBox` that adds a label and a `FlowPane` of buttons per group
+straight to itself, and the screens put it above a `ListView` with
+`VBox.vgrow="ALWAYS"`. Growth in the bar therefore comes **out of the list**, and
+the bar's height comes from the data: a school has as many topics as it has
+topics, so there was no ceiling on it at all. Sixty buttons in a 430-wide card is
+about 800 pixels of filter.
+
+Fixed in `FilterBar` itself rather than in the seven screens that use one, so a
+screen added later cannot bring it back. The button rows moved into a scroll pane
+capped at 200 pixels, and the pane takes only the height the rows actually need
+up to that cap - without the second half, every screen with two short rows would
+have gained a fixed gap it never asked for. A bar with no button rows at all is
+hidden and unmanaged, so it stays exactly the height of its search box.
+
+The seven screens are unchanged. So is what the filter does: the cap bounds how
+much of it you see at once, never what it matches.
+
+**Verified, and the check is the interesting part.** The screen harnesses all
+passed *before* this fix - they check that screens load and that no text is cut
+off, and a list squeezed to nothing is neither. So `ScreenBehaviourTest` gained
+the case: sixty choices across three rows, in a card at the narrowest width the
+screens declare, asserting the list still has room to read. It measures **231px
+of filter and 498px of list**; before the fix the filter grew past 800 and the
+list got nothing. Two more checks guard the edges - the list still holds all 200
+rows, so bounding the filter hid no data, and an empty bar stays the height of
+its search box. `ScreenBehaviourTest` went from 49 to 54.

@@ -6,6 +6,12 @@ not obvious from the code.
 
 **Read this, then `CHANGELOG.md` from the bottom up as far as you need.**
 
+> **This copy is a fork.** The chain is `segals/HSTS` (original) →
+> `galbb12/HSTS` (added two bug fixes) → this repository. The working branch is
+> `my-work`, and there are three remotes: `origin` (mine), `gal`, `upstream`.
+> **Push only to `origin`.** Sections 2 and 3 below were written by the original
+> author; where they still describe the pre-fix state, it is marked.
+
 ---
 
 ## 1. What this is
@@ -30,6 +36,11 @@ found **between** them.
 
 They come from the user and they have not changed. They matter more than any
 habit.
+
+> **Note on this fork:** these were written by the original author of the
+> project. I have kept them as my own working rules. **TODO:** if you want to be
+> worked with differently, change them here — do not let a new session inherit
+> preferences that are not yours.
 
 - **Plain, simple language.** *"I am a student, not an expert. Never use jargon
   without explaining it."*
@@ -65,7 +76,20 @@ habit.
 **Milestones 1–15 are built, tested and pushed.** The system is complete and
 working: every use case has a screen and a server path behind it.
 
-**Milestone 16 is the one outstanding piece of work:**
+**Two defects found after that were fixed in `galbb12/HSTS`** and are present in
+this repository. Both are written up at the bottom of `CHANGELOG.md`:
+
+| Fixed | What it was |
+|---|---|
+| `SubmissionDAO.findAnswers` | `wasNull()` was asked after the wrong column, so a blank answer came back as `0` instead of `null`. Every unanswered question looked answered: the progress line read *"10 of 10 answered"* with eight untouched, and the hand-in warning never appeared. Stored data and marking were never affected — only what the student was told |
+| `ExamBuilderController` | The build response carries no name, no free text and a default duration, and `showDraft` wrote all of it over the form. Pressing **Build draft** wiped the exam name she had already typed. Now only the questions come from the server |
+
+Both were verified by hand on the built jars. **Neither has had a full test-suite
+run against it yet** — see §7.
+
+**Milestone 16 is the one outstanding piece of work.** *(TODO: these are the
+original group's submission deliverables. Confirm they are mine before acting on
+them.)*
 
 1. Run the Assignment 1 **acceptance tests by hand** and fill in the results
    table. *(The acceptance test document only covers SUC-3, 7, 9 and 10.)*
@@ -96,7 +120,8 @@ required before submission. Everything so far has been tested on one machine.
 JavaFX 26 with the `win` classifier. Fat jars via the shade plugin.
 
 ```bash
-mvn -o clean package          # -> hsts-server/target/G1_Server.jar
+mvn -o clean package          # -o is offline; drop it if an artifact is missing
+                              # -> hsts-server/target/G1_Server.jar
                               #    hsts-client/target/G1_Client.jar
 java -jar G1_Server.jar       # a window asks for the port and MySQL details
 java -jar G1_Client.jar       # a window asks for the server address and port
@@ -183,8 +208,30 @@ bash tests/run-all.sh <mysql-user> <mysql-password> reset
 bash tests/run-screens.sh
 ```
 
-**As of this handover: 1126 checks across 19 suites, all passing.** 21/21 screens
-load, 19/19 with no cut-off text at four sizes.
+**On Windows:** Command Prompt has no `bash`. It ships with Git for Windows, but
+usually in `C:\Program Files\Git\bin`, which is often not on PATH even when
+`git` works. Check with `bash --version`; if it is missing, run these from Git
+Bash or call `bash.exe` by full path.
+
+**Last recorded run: 1147 checks across 19 suites, all passing**, 22/22 screens
+loading, 19/19 with no cut-off text at four sizes.
+
+> **Measured on 2026-08-05, on this fork, after Gal's two fixes** — with a reset
+> before each pass, plus the four screen harnesses. The figure was 1126 before
+> that date and was inherited rather than measured; running it confirmed 1126
+> exactly. It then grew with the work done that day: **+10** for the bot-deletion
+> choice, **+7** for multi-topic quota lines (`M4Test` 53 → 60) and **+4** for the
+> grouped bot history (`M14Test` 153 → 167), giving **1147**. Every other suite's
+> count is unchanged from the original run — which is the point of quoting them.
+>
+> **`M15Test` is intermittently flaky under load.** It is the only suite that
+> waits on server pushes against a wall clock (`pollFor`, 4–15 second deadlines),
+> and it failed once in six full runs on a busy machine, passing 90/90 on its own
+> straight afterwards. Raising those deadlines would fix it; not yet done.
+>
+> **Never run `mvn clean` while a suite is running.** Both use `target/classes`.
+> The build fails on the locked jar, the suite's classpath vanishes underneath it,
+> and the numbers it prints afterwards mean nothing.
 
 **Always pass `reset` on a full pass.** Ninety-nine exams per course is a hard
 ceiling and a third pass without a reset exhausts course 01 — every exam-building
