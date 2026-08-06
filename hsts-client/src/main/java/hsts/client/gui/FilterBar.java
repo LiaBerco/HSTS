@@ -37,9 +37,31 @@ import java.util.function.Function;
  */
 public class FilterBar<T> extends VBox {
 
+    /**
+     * How tall the rows of buttons may get before they scroll instead of growing.
+     *
+     * <p>Reported from the principal's screen with a picture: her question bank had
+     * forty-odd topics, the TOPIC row wrapped onto eight lines, and the buttons ate
+     * the whole card. The list underneath - which correctly said "180 of 180 shown"
+     * - had been squeezed to nothing, so the screen looked like a question bank
+     * with no questions in it.</p>
+     *
+     * <p>The number of buttons comes from the data and has no ceiling: a real school
+     * has as many topics as it has topics. So the <b>filter</b> is what must be
+     * bounded, never the list it is filtering. Capped here rather than in the seven
+     * screens that use one, so a screen added later cannot bring the bug back.</p>
+     */
+    private static final double MAX_BUTTON_ROWS_HEIGHT = 200;
+
     private final TextField search = new TextField();
     private final List<Group<T>> groups = new ArrayList<>();
     private final Label countLabel = new Label();
+
+    /** The button rows live in here, and this is what is bounded. */
+    private final VBox rows = new VBox(6);
+    private final javafx.scene.control.ScrollPane rowScroll =
+            new javafx.scene.control.ScrollPane(rows);
+
     private Function<T, String> searchText = item -> String.valueOf(item);
     private Runnable onChanged = () -> { };
 
@@ -73,7 +95,31 @@ public class FilterBar<T> extends VBox {
         HBox row = new HBox(8, search, clear, countLabel);
         HBox.setHgrow(search, Priority.ALWAYS);
         row.setAlignment(Pos.CENTER_LEFT);
-        getChildren().add(row);
+
+        rowScroll.setFitToWidth(true);
+        rowScroll.setHbarPolicy(javafx.scene.control.ScrollPane.ScrollBarPolicy.NEVER);
+        rowScroll.setMaxHeight(MAX_BUTTON_ROWS_HEIGHT);
+        // A scroll pane draws its own panel and border by default, which would put a
+        // box round the filters that no other part of the screen has.
+        rowScroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
+        rowScroll.setPadding(javafx.geometry.Insets.EMPTY);
+
+        // Take only the height the rows actually need, up to the cap. Without this
+        // the pane would claim its full 200 even for a single row of two buttons,
+        // and every screen would have gained a gap it did not ask for.
+        rows.heightProperty().addListener((o, was, now) ->
+                rowScroll.setPrefHeight(Math.min(MAX_BUTTON_ROWS_HEIGHT,
+                                                 now.doubleValue() + 2)));
+        showRowsOnlyWhenThereAreSome();
+
+        getChildren().addAll(row, rowScroll);
+    }
+
+    /** With no button rows at all, the pane should take no space and draw nothing. */
+    private void showRowsOnlyWhenThereAreSome() {
+        boolean any = !rows.getChildren().isEmpty();
+        rowScroll.setVisible(any);
+        rowScroll.setManaged(any);
     }
 
     /** What the free-text box searches in. */
@@ -110,7 +156,8 @@ public class FilterBar<T> extends VBox {
             buttons.getChildren().add(button);
         }
         groups.add(new Group<>(heading, label, buttons, matches));
-        getChildren().addAll(label, buttons);
+        rows.getChildren().addAll(label, buttons);
+        showRowsOnlyWhenThereAreSome();
         return this;
     }
 
@@ -126,9 +173,10 @@ public class FilterBar<T> extends VBox {
         for (Group<T> group : groups) {
             // Remember what was ticked, so a reload does not clear her filter.
             remembered.put(group.heading(), selected(group.buttons()));
-            getChildren().removeAll(group.label(), group.buttons());
+            rows.getChildren().removeAll(group.label(), group.buttons());
         }
         groups.clear();
+        showRowsOnlyWhenThereAreSome();
     }
 
     /** The distinct values of one field, in order, for a row of buttons. */

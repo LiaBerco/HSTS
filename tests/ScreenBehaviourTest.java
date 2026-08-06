@@ -244,6 +244,63 @@ public class ScreenBehaviourTest {
         check("it counts them in words", summary.contains("field(s) changed"));
         check("the name did not change, so it is not counted as one",
                 unchanged.stream().anyMatch(n -> "Mid-term".equals(((Label) n).getText())));
+
+        // ==============================================================
+        System.out.println("6. A FILTER MUST NEVER EAT THE LIST IT FILTERS");
+        // ==============================================================
+        //
+        // Reported from the principal's screen with a picture. Her question bank had
+        // forty-odd topics, so the TOPIC row wrapped onto eight lines and the buttons
+        // took the whole card. The list underneath still said "180 of 180 shown" and
+        // was nought pixels tall, so the screen looked like a question bank with no
+        // questions in it.
+        //
+        // The number of buttons comes from the data and has no ceiling. So this
+        // builds the worst case deliberately - sixty choices in three rows, the
+        // shape of the real screen - and asserts the list still has room to be read.
+        hsts.client.gui.FilterBar<String> bar = new hsts.client.gui.FilterBar<>();
+        for (String group : new String[] {"COURSE", "TOPIC", "DIFFICULTY"}) {
+            List<String> many = new ArrayList<>();
+            for (int i = 1; i <= 20; i++) {
+                many.add(group.charAt(0) + " choice number " + i);
+            }
+            bar.withButtons(group, many, (item, choice) -> true);
+        }
+
+        javafx.scene.control.ListView<String> filtered = new javafx.scene.control.ListView<>();
+        for (int i = 1; i <= 200; i++) {
+            filtered.getItems().add("row " + i);
+        }
+        javafx.scene.layout.VBox card = new javafx.scene.layout.VBox(8, new Label("QUESTIONS"), bar, filtered);
+        javafx.scene.layout.VBox.setVgrow(filtered, javafx.scene.layout.Priority.ALWAYS);
+
+        // The smallest window the screens declare, so this is the hardest case.
+        stage.setScene(new Scene(card, 430, 600));
+        stage.show();
+        card.applyCss();
+        card.layout();
+
+        System.out.println("   filter is " + Math.round(bar.getHeight())
+                         + "px, list is " + Math.round(filtered.getHeight()) + "px");
+        check("SIXTY BUTTONS DO NOT LEAVE THE LIST AT ZERO HEIGHT",
+                filtered.getHeight() > 0);
+        check("...and it keeps enough room to read several rows at once",
+                filtered.getHeight() >= 150);
+        check("the filter bounded itself rather than growing without limit",
+                bar.getHeight() <= 300);
+        check("the list still holds everything - bounding the filter hid nothing",
+                filtered.getItems().size() == 200);
+
+        // The opposite case: a bar with no button rows at all must not reserve
+        // space for rows it has not got, or every screen gains a gap.
+        hsts.client.gui.FilterBar<String> bare = new hsts.client.gui.FilterBar<>();
+        javafx.scene.layout.VBox bareCard = new javafx.scene.layout.VBox(8, bare, new javafx.scene.control.ListView<String>());
+        stage.setScene(new Scene(bareCard, 430, 600));
+        stage.show();
+        bareCard.applyCss();
+        bareCard.layout();
+        check("a filter with no buttons stays the height of its search box",
+                bare.getHeight() < 80);
     }
 
     private static hsts.common.entity.Exam exam(int version, boolean current, String name,
